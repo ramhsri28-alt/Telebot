@@ -114,5 +114,3 @@ revoke all on function public.claim_delivery(bigint, text, date, integer, text, 
 grant execute on function public.claim_delivery(bigint, text, date, integer, text, integer)
   to service_role;
 
-create index if not exists deliveries_chat_slot_idx
-  on public.deliveries (chat_id, module, run_key, slot);

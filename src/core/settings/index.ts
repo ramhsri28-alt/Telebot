@@ -38,7 +38,6 @@ export type { ModulePreferences, OwnerSettings, SettingsDefaults };
 export const DEFAULT_AGE = 17;
 export const DEFAULT_COUNTRY = "NP";
 export const DEFAULT_DELIVERY_TIME = "06:00";
-export const SECOND_DELIVERY_TIME = "18:00";
 export const DEFAULT_DELIVERIES_PER_DAY = 1;
 
 /** Payout routes the payment gate accepts by default (mirrors core/eligibility). */

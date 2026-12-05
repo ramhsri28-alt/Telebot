@@ -63,7 +63,6 @@ export type EligibilityStatus =
 /** Payout routes the owner can hold in Nepal at 17 without misrepresenting their age. */
 export const NEPAL_USABLE_PAYOUTS: readonly string[] = [
   "bank_np",
-  "nepali_bank",
   "esewa",
   "khalti",
   "ime_pay",

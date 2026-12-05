@@ -10,7 +10,6 @@ const SECOND_TIME_FALLBACK = "18:00";
 
 const PAYOUT_LABELS: Record<string, string> = {
   bank_np: "Nepali bank account",
-  nepali_bank: "Nepali bank account",
   esewa: "eSewa",
   khalti: "Khalti",
   ime_pay: "IME Pay",
