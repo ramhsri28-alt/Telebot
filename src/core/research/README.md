@@ -7,7 +7,8 @@ Status: **implemented (Stage 3).** Skill: `.agents/skills/reliable-web-research`
 ```
 http/guard.ts        SSRF decisions: scheme, credentials, host, port, IP ranges
 http/client.ts       the only outbound HTTP client: DNS check, per-hop redirect
-                     validation, timeout, streaming size cap, content-type gate
+                     validation, a connection pinned to the validated address,
+                     timeout, streaming size cap, content-type gate
 http/rate-limit.ts   per-domain fixed-window budget per invocation
 robots.ts            robots.txt parser + fetch helper (fails closed)
 url.ts               canonical URL, url_hash, content identity, summary extraction
@@ -30,9 +31,15 @@ index.ts             public surface for modules
 
 ## Known limits (honest)
 
-- **DNS rebinding:** the hostname is resolved and every address checked before `fetch`
-  connects, but a resolver that changes its answer between the check and the connection is
-  not excluded without connect-time address pinning. Revisit if a source ever proves hostile.
+- **DNS rebinding is closed at connection time.** The hostname is resolved once, every
+  address is validated, and the connection is opened with a `lookup` that only ever returns
+  those validated addresses (`createPinnedLookup`), so a resolver cannot substitute a private
+  answer after the check. TLS still validates the certificate against the hostname
+  (`servername`), so pinning does not weaken certificate checks. A redirect is re-validated and
+  re-pinned like any other hop.
+- Title-similarity de-duplication is **module-scoped** and uses the approved 7-day window, with
+  a 0.6 Jaccard threshold. Cross-module membership requires a shared canonical identity; a
+  shared title alone is not proof that two postings are the same opportunity.
 - **`allowLoopback`** exists only so tests can reach a local server. Production code must
   never pass it.
 - Rate limiting is per invocation, not global: cross-run politeness comes from the daily

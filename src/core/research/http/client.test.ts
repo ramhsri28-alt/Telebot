@@ -224,3 +224,53 @@ describe("createHttpClient", () => {
     expect(response.error.code).toBe("aborted");
   });
 });
+
+describe("DNS-rebinding resistance", () => {
+  it("connects to the validated address even when the resolver changes its answer", async () => {
+    let lookups = 0;
+    const answers = [["127.0.0.1"], ["10.0.0.1"]];
+
+    const rebinding = createHttpClient({
+      allowLoopback: true,
+      timeoutMs: 2_000,
+      lookup: async () => {
+        const answer = answers[Math.min(lookups, answers.length - 1)] ?? [];
+        lookups += 1;
+        return answer;
+      },
+    });
+
+    // The name resolved to a validated (test-hook) loopback address. The socket
+    // is pinned to it, so the second answer — a private address — never matters
+    // for this request.
+    const first = await rebinding.get(`http://tunnel.test:${port}/feed`);
+    expect(first.ok).toBe(true);
+    if (first.ok) expect(first.data.body).toContain("<title>Hello</title>");
+    expect(lookups).toBe(1);
+
+    // A later request re-validates and refuses the rebound private answer.
+    const second = await rebinding.get(`http://tunnel.test:${port}/feed`);
+    expect(second.ok).toBe(false);
+    if (second.ok) return;
+    expect(second.error.code).toBe("blocked_address");
+    expect(lookups).toBe(2);
+  });
+
+  it("does not resolve the hostname again between validation and connection", async () => {
+    let lookups = 0;
+    const counting = createHttpClient({
+      allowLoopback: true,
+      timeoutMs: 2_000,
+      lookup: async () => {
+        lookups += 1;
+        return ["127.0.0.1"];
+      },
+    });
+
+    const response = await counting.get(`http://pinned.test:${port}/feed`);
+    expect(response.ok).toBe(true);
+    // Exactly one resolution: the connection itself is pinned, so a second DNS
+    // answer can never be substituted after the check.
+    expect(lookups).toBe(1);
+  });
+});

@@ -6,15 +6,27 @@ import { jaccardSimilarity, normalizeTitle, tokenize } from "@/shared/utils/text
  *
  * Two candidates collapse into one group when:
  *   1. they share an identity key (same canonical URL / content hash), or
- *   2. their normalised titles are ≥ 60 % similar (Jaccard) and they were
- *      published within 36 hours of each other.
+ *   2. they belong to the **same module** and their normalised titles are
+ *      ≥ 60 % similar (Jaccard) within the approved 7-day window.
  *
- * Rule 2 never removes a module: the group's `modules` set is the union, which is
- * what later becomes one `items` row with several `item_modules` rows.
+ * Rule 2 is deliberately module-scoped. A title alone is not proof that two
+ * postings are the same opportunity: "Junior React developer needed" published
+ * as an earning listing and as a career listing may be two different openings,
+ * and merging them would delete one of them. Cross-module membership therefore
+ * comes from a shared canonical identity (rule 1) only, which is the one signal
+ * that actually means "the same page".
+ *
+ * Every identity key that belongs to a group is registered in the identity map,
+ * so a repeated key always resolves to the group it was first folded into and
+ * can never start a second group.
+ *
+ * A group's `modules` set is the union of its members — that union is what later
+ * becomes one `items` row with several `item_modules` rows.
  */
 
 export const DEFAULT_SIMILARITY_THRESHOLD = 0.6;
-export const DEFAULT_MAX_DAY_GAP_MS = 36 * 60 * 60 * 1000;
+/** Approved requirement: title-similarity de-duplication happens inside 7 days. */
+export const DEFAULT_MAX_DAY_GAP_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type DedupeCandidate = {
   identityKey: string;
@@ -57,14 +69,20 @@ export function dedupeCandidates<T extends DedupeCandidate>(
 
   const groups: DedupeGroup<T>[] = [];
   const byIdentity = new Map<string, DedupeGroup<T>>();
-  const normalizedTitles = new Map<string, string[]>();
+  const tokensByGroup = new Map<DedupeGroup<T>, string[]>();
+
+  /** Registers every identity key of every member against the group. */
+  const register = (group: DedupeGroup<T>, members: readonly T[]): void => {
+    for (const member of members) byIdentity.set(member.identityKey, group);
+  };
 
   for (const candidate of candidates) {
     const exact = byIdentity.get(candidate.identityKey);
     if (exact) {
       exact.members.push(candidate);
       if (!exact.modules.includes(candidate.module)) exact.modules.push(candidate.module);
-      exact.matchedBy = "identity";
+      // `single` groups become `identity` groups once a key repeats.
+      exact.matchedBy = exact.matchedBy === "similar_title" ? "similar_title" : "identity";
       continue;
     }
 
@@ -74,8 +92,9 @@ export function dedupeCandidates<T extends DedupeCandidate>(
     let similar: DedupeGroup<T> | undefined;
     if (tokens.length > 0) {
       for (const group of groups) {
-        const groupTitle = normalizeTitle(group.primary.title);
-        const groupTokens = normalizedTitles.get(groupTitle) ?? tokenize(groupTitle);
+        // A title match may only merge within the same module (see the header).
+        if (!group.modules.includes(candidate.module)) continue;
+        const groupTokens = tokensByGroup.get(group) ?? tokenize(normalizeTitle(group.primary.title));
         if (!withinDayGap(group.primary.publishedAt, candidate.publishedAt, maxGap)) continue;
         if (jaccardSimilarity(tokens, groupTokens) >= threshold) {
           similar = group;
@@ -88,6 +107,9 @@ export function dedupeCandidates<T extends DedupeCandidate>(
       similar.members.push(candidate);
       if (!similar.modules.includes(candidate.module)) similar.modules.push(candidate.module);
       similar.matchedBy = "similar_title";
+      // The folded candidate keeps its own identity: a later duplicate of THIS
+      // link must resolve to the same group, not create a second one.
+      register(similar, [candidate]);
       continue;
     }
 
@@ -99,8 +121,8 @@ export function dedupeCandidates<T extends DedupeCandidate>(
       matchedBy: "single",
     };
     groups.push(group);
-    byIdentity.set(candidate.identityKey, group);
-    normalizedTitles.set(title, tokens);
+    register(group, [candidate]);
+    tokensByGroup.set(group, tokens);
   }
 
   return groups;

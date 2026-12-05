@@ -8,22 +8,29 @@ export {
   DEFAULT_TIMEOUT_MS,
   USER_AGENT,
   createHttpClient,
+  createNodeTransport,
   type HttpClient,
   type HttpClientOptions,
   type HttpGetOptions,
   type HttpResponse,
+  type HttpTransport,
+  type HttpTransportInput,
 } from "./http/client";
 
 export {
   DEFAULT_ALLOWED_PORTS,
   MAX_REDIRECTS,
+  addressRecord,
   assertFetchableUrl,
   assertResolvedAddressesPublic,
+  createPinnedLookup,
   isBlockedHostname,
   isBlockedIp,
   isBlockedIpv4,
   isBlockedIpv6,
   type AddressLookup,
+  type AddressRecord,
+  type PinnedLookup,
   type UrlGuardOptions,
 } from "./http/guard";
 

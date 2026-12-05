@@ -52,10 +52,12 @@ export {
   type GateVerdict,
   type EarningDetailRow,
   type ItemModuleRow,
+  type ItemModuleStatus,
   type ItemRow,
   type Language,
   type RunRow,
   type RunStatus,
+  type SourceRow,
   type SubscriptionRow,
   type TelegramUserRow,
 } from "./schema";
@@ -67,11 +69,11 @@ export {
   type MembershipUpsert,
   type ModuleItem,
 } from "./repositories/item-modules";
-export { sourcesRepo, type SourceOutcome } from "./repositories/sources";
+export { sourcesRepo, type SourceOutcome, type SourceSeed } from "./repositories/sources";
 export { runsRepo, type RunFinishInput, type RunStartInput } from "./repositories/runs";
 export { deliveriesRepo, type ClaimInput, type ConfirmInput } from "./repositories/deliveries";
 export { aiUsageRepo, type AttemptFinish, type AttemptStart } from "./repositories/ai-usage";
 export { subscriptionsRepo } from "./repositories/subscriptions";
 export { telegramUsersRepo } from "./repositories/telegram-users";
-export { earningRepo } from "./repositories/earning";
+export { earningRepo, type EarningDetailUpsert } from "./repositories/earning";
 export { loksewaRepo } from "./repositories/loksewa";

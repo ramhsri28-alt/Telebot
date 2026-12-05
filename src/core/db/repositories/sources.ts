@@ -5,6 +5,19 @@ import { parseRows, sourceRowSchema, type SourceRow } from "../schema";
 const SOURCE_COLUMNS =
   "id,module,name,url,kind,parser_key,language,trust,is_enabled,fetch_order,last_fetched_at,last_status,last_error,failure_count,etag,last_modified,created_at,updated_at";
 
+// `SourceSeed` and `upsertMany` are declared at the bottom of this file, next to
+// the repository object they belong to.
+
+async function listAll(db: QueryClient, module: ModuleId): Promise<DbResult<SourceRow[]>> {
+  const result = await db.table<unknown>("sources").select({
+    columns: SOURCE_COLUMNS,
+    filters: [{ column: "module", op: "eq", value: module }],
+    order: [{ column: "fetch_order", ascending: true }],
+  });
+  if (!result.ok) return result;
+  return parseRows(sourceRowSchema, result.data);
+}
+
 async function listEnabled(db: QueryClient, module: ModuleId): Promise<DbResult<SourceRow[]>> {
   const result = await db.table<unknown>("sources").select({
     columns: SOURCE_COLUMNS,
@@ -62,8 +75,55 @@ async function countAll(db: QueryClient): Promise<DbResult<number>> {
   return db.table<unknown>("sources").count();
 }
 
+export type SourceSeed = {
+  module: ModuleId;
+  name: string;
+  url: string;
+  kind?: "rss" | "json" | "html_list" | "manual";
+  parserKey?: string | null;
+  language?: "ne" | "en" | "other";
+  trust?: number;
+  fetchOrder?: number;
+};
+
+/**
+ * Seeds the declarative source list into `sources` so health is recorded per
+ * source. Natural key `(module, url)`; only the descriptive columns are written,
+ * so an owner's `is_enabled` change and the fetch history are never reset by a
+ * re-seed.
+ */
+async function upsertMany(
+  db: QueryClient,
+  seeds: readonly SourceSeed[],
+): Promise<DbResult<SourceRow[]>> {
+  if (seeds.length === 0) return dbFailInvalid("source_seeds");
+
+  const rows = seeds.map((seed) => {
+    const row: Record<string, unknown> = {
+      module: seed.module,
+      name: seed.name,
+      url: seed.url,
+      kind: seed.kind ?? "rss",
+    };
+    if (seed.parserKey !== undefined) row.parser_key = seed.parserKey;
+    if (seed.language !== undefined) row.language = seed.language;
+    if (seed.trust !== undefined) row.trust = seed.trust;
+    if (seed.fetchOrder !== undefined) row.fetch_order = seed.fetchOrder;
+    return row;
+  });
+
+  const result = await db.table<unknown>("sources").upsert(rows, {
+    onConflict: "module,url",
+    select: SOURCE_COLUMNS,
+  });
+  if (!result.ok) return result;
+  return parseRows(sourceRowSchema, result.data);
+}
+
 export const sourcesRepo = {
+  listAll,
   listEnabled,
+  upsertMany,
   recordFetchResult,
   countEnabled,
   countAll,

@@ -16,7 +16,7 @@ Rule for every stage: build only that stage, meet its **done when** list, run th
 | Repository skeleton | ✅ directories + per-directory responsibility notes |
 | Project skills (5) | ✅ `.agents/skills/` |
 | `AGENTS.md` | ✅ |
-| Application code | ✅ Stages 1–3 + the Telegram delivery surface; **no feature modules** |
+| Application code | ✅ Stages 1–3 + the Telegram delivery surface + the earning module (Stage 6A); career, news, Lok Sewa and the dashboard are not built |
 | `package.json` / dependencies | ✅ baseline + `@supabase/supabase-js`; `@electric-sql/pglite` (dev, migration tests) |
 | Supabase project, migrations | 🟡 migrations written and tested locally; ⛔ never applied to a hosted project |
 | Telegram bot / webhook | 🟡 implemented and unit-tested (`src/core/telegram`, `/api/telegram/webhook`, `/api/cron/deliver`); no live bot registered, no webhook set, nothing deployed |
@@ -166,6 +166,20 @@ Blocked by: **Q2** for the *live* provider choice; not blocked for the interface
 ## Stage 6 — Modules: earning + career (+ shared opportunity pipeline)
 
 **Goal:** both opportunity modules on the proven pipeline.
+
+Status (Stage 6A — earning): **implemented and unit-tested; not live-verified.**
+`src/modules/earning-opportunities` now implements `contract`, `sources`, `collect`, `enrich`, `persist`,
+`deliver` and `index`, with `POST`-free `GET /api/cron/earning` (auth → Nepal run key → catch-up →
+collect → enrich → persist → run row → delivery) and 52 unit tests. Six documented sources (four JSON
+APIs, one RSS feed, one HTML list) are declarative. Rejection, eligibility and ranking rules are in the
+module README. Kernel fixes that this stage required: global dedupe no longer merges unrelated
+opportunities across modules, every identity key of a group is registered, the title-similarity window
+is the approved 7 days, and outbound connections are **pinned to the validated address** so DNS
+rebinding cannot redirect a fetch.
+
+Still open in this stage: the **career** module (`/api/cron/career` still answers `501`) and the first
+live run (needs a hosted database and a deployment). Both opportunity modules remain subject to the
+privacy/UI checks in the plan.
 
 Deliverables
 - `src/modules/earning-opportunities/` and `src/modules/career-opportunities/` per contract.

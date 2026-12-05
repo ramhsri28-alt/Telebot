@@ -532,7 +532,10 @@ language with the source headline verbatim.
 - `withRetry(fn, {attempts: 2, backoffMs: 500, respectRetryAfter: true})` — bounded; never retried inside
   a request that is already near its deadline.
 - `canonicalizeUrl(url)` — strip `utm_*`, `fbclid`, fragments, tracking redirects; sort query keys.
-- `dedupe(items)` — exact `url_hash`, then `title_norm` similarity (Jaccard ≥ 0.75 within 7 days).
+- `dedupe(items)` — exact `identity_key`, then `title_norm` similarity (Jaccard ≥ 0.6 within 7 days)
+  **within the same module only**. A shared title is not proof of a shared opportunity; cross-module
+  membership comes from a shared canonical identity, and every folded identity key stays registered so a
+  repeat can never start a second group.
 - `robotsAllows(url)` — cached per host per run; obey `Disallow`.
 - `extractReadableText(html)` — bounded, dependency-free text extraction (boilerplate stripping).
 
@@ -550,7 +553,7 @@ on sources processed (chunked across the day if a module has more sources than f
 | Forged Telegram updates | Secret token header check; unknown chat requires `/start` opt-in |
 | Prompt injection from scraped content | Content delimited as data, system prompt forbids following it, AI output schema-validated, no side effects from AI output |
 | HTML/script injection into Telegram | Escape all text; only `http(s)` links; no raw content passthrough |
-| SSRF via source URL | Scheme allow-list, private/link-local IP block, DNS re-check on redirect, size/time caps |
+| SSRF via source URL | Scheme allow-list, private/link-local IP block, per-hop redirect validation, **connection pinned to the validated address** (no second DNS answer can be substituted), size/time caps |
 | SQL injection | Parameterised queries only via `@supabase/supabase-js`; no string-built SQL |
 | Cross-user data exposure | RLS on; every query scoped by `chat_id`; no client-supplied identity trusted |
 | Denial by cost | AI daily cap, per-run budget, fetch caps, function deadline |

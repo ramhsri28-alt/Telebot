@@ -10,11 +10,11 @@ import { isIP } from "node:net";
  * checked, so `http://2130706433/` (which the URL parser normalises to
  * `127.0.0.1`) is rejected too.
  *
- * Residual risk, stated honestly: the resolved address is validated immediately
- * before `fetch` connects, so a DNS-rebinding attacker who changes the answer
- * between the check and the connection is not fully excluded without connect-time
- * address pinning (which needs a custom dispatcher). Documented in
- * `docs/ARCHITECTURE.md` and re-checked at Stage 4.
+ * DNS rebinding is handled at connection time, not by this check alone: the
+ * validated addresses are returned to `http/client.ts`, which connects through a
+ * pinned `lookup` (`createPinnedLookup`) so the hostname is never resolved a
+ * second time. A resolver that answers `127.0.0.1` after the check cannot move the
+ * socket, because the socket never asks again.
  */
 
 export const DEFAULT_ALLOWED_PORTS: readonly number[] = [80, 443];
@@ -178,13 +178,83 @@ export function assertFetchableUrl(
 
 export type AddressLookup = (hostname: string) => Promise<readonly string[]>;
 
+/** A validated address the connection may be pinned to. */
+export type AddressRecord = { address: string; family: 4 | 6 };
+
+/** Classifies an address string; `null` means it is not an IP at all. */
+export function addressRecord(address: string): AddressRecord | null {
+  const version = isIP(address);
+  if (version === 4) return { address, family: 4 };
+  if (version === 6) return { address, family: 6 };
+  return null;
+}
+
+/**
+ * Connection-time pinning: the `lookup` handed to `node:net` only ever returns an
+ * address this module already validated. It never performs DNS resolution, so
+ * there is no second answer to a rebinding attack.
+ */
+export type PinnedLookupCallback = (
+  error: (Error & { code?: string }) | null,
+  address: string | readonly AddressRecord[],
+  family?: number,
+) => void;
+
+export type PinnedLookup = (
+  hostname: string,
+  options: { all?: boolean; family?: number } | number,
+  callback: PinnedLookupCallback,
+) => void;
+
+export function createPinnedLookup(
+  addresses: readonly AddressRecord[],
+  options: { allowLoopback?: boolean } = {},
+): PinnedLookup {
+  const allowLoopback = options.allowLoopback === true;
+  const pinned = addresses.filter(
+    (record) => !isBlockedIp(record.address) || (allowLoopback && isLoopbackIp(record.address)),
+  );
+
+  return (_hostname, options, callback) => {
+    if (pinned.length === 0) {
+      const error = Object.assign(new Error("no validated address to connect to"), {
+        code: "ENOTFOUND",
+      });
+      callback(error, "");
+      return;
+    }
+
+    const wantsAll = typeof options === "object" && options !== null && options.all === true;
+    if (wantsAll) {
+      callback(null, pinned);
+      return;
+    }
+
+    const first = pinned[0];
+    if (!first) {
+      callback(Object.assign(new Error("no validated address"), { code: "ENOTFOUND" }), "");
+      return;
+    }
+    callback(null, first.address, first.family);
+  };
+}
+
+export type ResolveGuardOptions = {
+  /** Tests only: permit loopback results for the injected lookup. */
+  allowLoopback?: boolean;
+};
+
 export async function assertResolvedAddressesPublic(
   addresses: readonly string[],
+  options: ResolveGuardOptions = {},
 ): Promise<Result<readonly string[]>> {
   if (addresses.length === 0) {
     return blocked("dns_no_addresses", "Hostname did not resolve to any address");
   }
-  const unsafe = addresses.filter((address) => isBlockedIp(address));
+  const allowLoopback = options.allowLoopback === true;
+  const unsafe = addresses.filter(
+    (address) => isBlockedIp(address) && !(allowLoopback && isLoopbackIp(address)),
+  );
   if (unsafe.length > 0) {
     return blocked("blocked_address", "Hostname resolves to a non-public address");
   }

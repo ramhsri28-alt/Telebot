@@ -1,7 +1,8 @@
 # `core/telegram` — Telegram surface
 
-Status: **implemented** (delivery surface). The earning-opportunity *collector* is still missing —
-see "Dependency" below.
+Status: **implemented** (delivery surface). The earning-opportunity collector that feeds it now exists
+(`src/modules/earning-opportunities`, `/api/cron/earning`); it has not been run live yet — see
+"Dependency" below.
 
 ## Files
 
@@ -49,14 +50,16 @@ says how many qualified and that nothing was padded.
 
 ## Dependency
 
-`/api/cron/deliver` needs a finished `runs` row for `earning`, which only the earning module can write.
-That module (`collect → enrich → persist`, real source list) is **not implemented yet**, so until it is:
+Delivery needs a finished `runs` row for `earning` (status `ok` or `partial`). That row is written by
+`/api/cron/earning` → `runEarningModule`. With no hosted database and no deployment the row never
+exists, so in this workspace:
 
 - `/api/cron/deliver` answers `409` with `readiness: "run_missing"`;
 - `/latest` answers "No opportunities are stored yet";
 - `/status` shows the missing run.
 
-Nothing is faked to work around this.
+Once `/api/cron/earning` runs against a migrated database the same code delivers normally; nothing in
+this directory needed to change for that. Nothing is faked to work around the missing row.
 
 ## Owner runbook
 

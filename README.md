@@ -6,7 +6,7 @@ schedule, with zero manual searching.
 
 | | |
 |---|---|
-| **Status** | 🟡 Stages 1–3 (foundation, database layer, shared kernel) and the **Telegram delivery surface** are implemented. The **earning-opportunity collector is not built yet**, so no opportunity is collected or stored. |
+| **Status** | 🟡 Stages 1–3 (foundation, database layer, shared kernel), the **Telegram delivery surface** and the **earning-opportunity module (Stage 6A)** are implemented and unit-tested. Not live-verified and not deployed: no source has been fetched against a hosted database and no bot is registered. |
 | **Stack** | Next.js (App Router) + TypeScript · Vercel Cron · Supabase PostgreSQL · Telegram Bot API |
 | **AI** | Provider-independent gateway; optional LLM, **functional non-AI fallback required** |
 | **Deployment** | Not deployed. Nothing is published. |
@@ -25,14 +25,19 @@ src/core/eligibility/           The three hard gates (age, country, payment)
 src/core/selection/             Eligibility-aware briefing selection
 src/core/scheduling/            Cron auth, run context, Nepal-time run bookkeeping
 src/core/telegram/              Bot client, rendering, commands, idempotent delivery
+src/modules/earning-opportunities/  Earning sources, collect → enrich → persist → deliver
 src/shared/                     Cross-module types and pure utilities
 supabase/migrations/            SQL migrations (written and tested locally; never applied to a hosted DB)
 ```
 
-What is **not** built: the four feature modules (`src/modules/*` are contract notes only).
-`/api/cron/[module]` therefore answers `501`, and `/api/cron/deliver` answers `409 run_missing`
-because no `runs` row is ever produced. Telegram commands and delivery are implemented and tested,
-but they have nothing real to show until the earning module collects it.
+What is **not** built: the career, news and Lok Sewa modules (contract notes only) and the dashboard.
+`/api/cron/career`, `/api/cron/news` and `/api/cron/loksewa` still answer `501` through
+`/api/cron/[module]`.
+
+The earning module is complete end-to-end in code: `/api/cron/earning` collects from six documented
+sources, applies the three eligibility gates, stores the results and delivers the briefing through the
+existing Telegram surface. It has **not been run against a live source from this workspace** — that
+needs a deployed URL and a hosted database — so treat the first real run as unverified.
 
 Every directory carries a `README.md` stating its single responsibility and what it must **not** do.
 Read `AGENTS.md` before writing any code.
@@ -56,5 +61,9 @@ Read `AGENTS.md` before writing any code.
 
 ## Next step
 
-Stage 6 — the earning-opportunity module (`sources.ts`, `collect`, `enrich`, `persist`, `deliver`): the
-only missing piece between the implemented Telegram surface and a working daily briefing.
+**Stage 6B — the career-opportunity module**, reusing the earning module's pipeline (collect → enrich →
+persist → deliver), plus its own `/api/cron/career` route. Stage 5 (the AI gateway) is still unbuilt and
+remains optional: every module works with `AI_ENABLED=false`.
+
+Before any of that, the earning module needs its first live run: apply the migrations to a Supabase
+project, deploy, and call `/api/cron/earning` once with the cron secret.

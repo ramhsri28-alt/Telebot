@@ -1,16 +1,20 @@
-import { isIP } from "node:net";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import type { LookupFunction } from "node:net";
+import { Readable } from "node:stream";
+
 import { err, fail, ok, type Result } from "@/shared/types/result";
 import {
   MAX_REDIRECTS,
+  addressRecord,
   assertFetchableUrl,
   assertResolvedAddressesPublic,
+  createPinnedLookup,
   type AddressLookup,
+  type AddressRecord,
   type UrlGuardOptions,
 } from "./guard";
-import {
-  createDomainRateLimiter,
-  type DomainRateLimiter,
-} from "./rate-limit";
+import { createDomainRateLimiter, type DomainRateLimiter } from "./rate-limit";
 
 /**
  * The only HTTP client in the project.
@@ -18,7 +22,16 @@ import {
  * Every hop is validated before it is requested:
  *   1. scheme/port/credentials/hostname checks (`assertFetchableUrl`),
  *   2. DNS resolution checked for private addresses,
- *   3. a per-domain rate-limit slot is taken.
+ *   3. a per-domain rate-limit slot is taken,
+ *   4. the response is read through a connection **pinned to the validated
+ *      address**.
+ *
+ * Step 4 is what closes the DNS-rebinding hole. Checking a name and then letting
+ * `fetch` resolve it again leaves a window in which the answer can change to
+ * `127.0.0.1`. The default transport therefore uses `node:http(s)` with a
+ * `lookup` that only ever returns an address that was already validated
+ * (`createPinnedLookup`); TLS still validates the certificate against the
+ * hostname (`servername`), so pinning never weakens certificate checks.
  *
  * Responses are capped by byte count while streaming (not after the fact), must
  * declare a textual content type, and redirects are followed manually so a
@@ -69,10 +82,24 @@ export type HttpClient = {
   get(url: string, options?: HttpGetOptions): Promise<Result<HttpResponse>>;
 };
 
+/**
+ * A transport receives the resolved, validated addresses and must connect to one
+ * of them without performing its own DNS resolution. Tests inject a transport;
+ * nothing else needs to.
+ */
+export type HttpTransportInput = {
+  target: URL;
+  addresses: readonly AddressRecord[];
+  headers: Record<string, string>;
+  signal: AbortSignal;
+};
+
+export type HttpTransport = (input: HttpTransportInput) => Promise<Response>;
+
 export type HttpClientOptions = {
   /** Tests only: permits loopback hosts and non-default ports. */
   allowLoopback?: boolean;
-  fetchImpl?: typeof fetch;
+  transport?: HttpTransport;
   lookup?: AddressLookup;
   limiter?: DomainRateLimiter;
   timeoutMs?: number;
@@ -85,6 +112,78 @@ function defaultLookup(): AddressLookup {
     const { lookup } = await import("node:dns/promises");
     const records = await lookup(hostname, { all: true, verbatim: true });
     return records.map((record) => record.address);
+  };
+}
+
+/**
+ * Single request against one pinned address. The `lookup` option is replaced, so
+ * the hostname is never resolved a second time: the socket connects to exactly
+ * the address that was validated.
+ */
+function requestToPinnedAddress(
+  target: URL,
+  pinned: AddressRecord,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  allowLoopback: boolean,
+): Promise<Response> {
+  return new Promise<Response>((resolve, reject) => {
+    const secure = target.protocol === "https:";
+    const lookup = createPinnedLookup([pinned], { allowLoopback }) as unknown as LookupFunction;
+
+    const onResponse = (incoming: IncomingMessage) => {
+      const responseHeaders = new Headers();
+      for (const [name, value] of Object.entries(incoming.headers)) {
+        if (value === undefined) continue;
+        responseHeaders.set(name, Array.isArray(value) ? value.join(", ") : value);
+      }
+
+      const status = incoming.statusCode ?? 502;
+      // 204/205/304 are body-less by definition; a Response may not carry one.
+      const bodyless = status === 204 || status === 205 || status === 304;
+      const body = bodyless
+        ? null
+        : (Readable.toWeb(incoming) as unknown as ReadableStream<Uint8Array>);
+
+      try {
+        resolve(new Response(body, { status, headers: responseHeaders }));
+      } catch (cause) {
+        incoming.destroy();
+        reject(cause);
+      }
+    };
+
+    const common = { method: "GET" as const, headers, lookup, signal, agent: false };
+    const request = secure
+      ? httpsRequest(target, { ...common, servername: target.hostname }, onResponse)
+      : httpRequest(target, common, onResponse);
+
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+/**
+ * Default transport: pinned connections, with one retry per additional validated
+ * address when a connection is refused before any response is received.
+ */
+export function createNodeTransport(options: { allowLoopback?: boolean } = {}): HttpTransport {
+  const allowLoopback = options.allowLoopback === true;
+
+  return async ({ target, addresses, headers, signal }) => {
+    let lastError: unknown = null;
+
+    for (const pinned of addresses) {
+      if (signal.aborted) break;
+      try {
+        return await requestToPinnedAddress(target, pinned, headers, signal, allowLoopback);
+      } catch (cause) {
+        lastError = cause;
+        if (signal.aborted) break;
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("pinned_connection_failed");
   };
 }
 
@@ -182,23 +281,25 @@ async function readCappedBody(
   return ok({ text: new TextDecoder("utf-8").decode(merged), bytes: total });
 }
 
+type ResolvedTarget = { url: URL; addresses: AddressRecord[] };
+
 export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const transport = options.transport ?? createNodeTransport({ allowLoopback: options.allowLoopback === true });
   const lookup = options.lookup ?? defaultLookup();
   const limiter = options.limiter ?? createDomainRateLimiter();
+  const allowLoopback = options.allowLoopback === true;
   const guardOptions: UrlGuardOptions = {
-    allowLoopback: options.allowLoopback === true,
+    allowLoopback,
     allowedPorts: options.allowedPorts,
   };
   const defaultTimeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const defaultMaxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
 
-  async function validateTarget(target: URL): Promise<Result<URL>> {
+  async function resolveTarget(target: URL): Promise<Result<ResolvedTarget>> {
     const guarded = assertFetchableUrl(target, guardOptions);
     if (!guarded.ok) return guarded;
 
     const hostname = guarded.data.hostname.replace(/^\[|\]$/g, "");
-    if (isIP(hostname) !== 0) return guarded; // literal address already checked
 
     const limit = limiter.check(guarded.data.hostname);
     if (!limit.allowed) {
@@ -210,6 +311,11 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
         }),
       );
     }
+
+    // A literal address was already validated by `assertFetchableUrl`; there is
+    // nothing to resolve, so it is pinned as-is.
+    const literal = addressRecord(hostname);
+    if (literal) return ok({ url: guarded.data, addresses: [literal] });
 
     let addresses: readonly string[];
     try {
@@ -224,9 +330,26 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
       );
     }
 
-    const resolved = await assertResolvedAddressesPublic(addresses);
+    const resolved = await assertResolvedAddressesPublic(addresses, { allowLoopback });
     if (!resolved.ok) return resolved;
-    return guarded;
+
+    const records: AddressRecord[] = [];
+    for (const address of resolved.data) {
+      const record = addressRecord(address);
+      if (record) records.push(record);
+    }
+
+    if (records.length === 0) {
+      return err(
+        fail("dns_no_addresses", "Hostname did not resolve to any usable address", {
+          stage: "fetch",
+          retryable: true,
+        }),
+      );
+    }
+
+    // The connection is pinned to these exact addresses (see the header).
+    return ok({ url: guarded.data, addresses: records });
   }
 
   return {
@@ -234,30 +357,25 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
       const timeoutMs = getOptions.timeoutMs ?? defaultTimeout;
       const maxBytes = getOptions.maxBytes ?? defaultMaxBytes;
 
-      // Literal-IP rate limiting happens inside validateTarget; do the initial
-      // guard first so an invalid URL never consumes a slot.
-      const initial = assertFetchableUrl(url, guardOptions);
-      if (!initial.ok) return initial;
-      if (isIP(initial.data.hostname.replace(/^\[|\]$/g, "")) !== 0) {
-        const slot = limiter.check(initial.data.hostname);
-        if (!slot.allowed) {
-          return err(
-            fail("domain_rate_limited", "Per-domain request budget for this run is spent", {
-              stage: "fetch",
-              retryable: true,
-              retryAfterMs: slot.retryAfterMs,
-            }),
-          );
-        }
+      let current: URL;
+      try {
+        current = new URL(url);
+      } catch (cause) {
+        return err(
+          fail("url_invalid", "URL could not be parsed", {
+            stage: "fetch",
+            retryable: false,
+            cause,
+          }),
+        );
       }
 
-      let current: URL = initial.data;
       const redirects: string[] = [];
 
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-        const validated = await validateTarget(current);
-        if (!validated.ok) return validated;
-        current = validated.data;
+        const resolved = await resolveTarget(current);
+        if (!resolved.ok) return resolved;
+        current = resolved.data.url;
 
         const headers: Record<string, string> = {
           "user-agent": USER_AGENT,
@@ -277,9 +395,9 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
 
         let response: Response;
         try {
-          response = await fetchImpl(current.toString(), {
-            method: "GET",
-            redirect: "manual",
+          response = await transport({
+            target: current,
+            addresses: resolved.data.addresses,
             headers,
             signal,
           });
@@ -372,14 +490,10 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
         if (!response.ok) {
           await response.body?.cancel().catch(() => undefined);
           return err({
-            ...fail(
-              "http_status",
-              `Source responded with HTTP ${response.status}`,
-              {
-                stage: "fetch",
-                retryable: RETRYABLE_STATUSES.has(response.status),
-              },
-            ),
+            ...fail("http_status", `Source responded with HTTP ${response.status}`, {
+              stage: "fetch",
+              retryable: RETRYABLE_STATUSES.has(response.status),
+            }),
             status: response.status,
             retryAfterMs: parseRetryAfter(response.headers.get("retry-after")),
           });
