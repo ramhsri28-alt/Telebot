@@ -27,6 +27,11 @@ export type OwnerProfile = {
   age: number;
   /** ISO 3166-1 alpha-2, uppercase. */
   country: string;
+  /**
+   * Payout routes the owner actually holds. Omitted/empty means the default
+   * Nepal-usable list (settings can narrow it, never widen it).
+   */
+  payoutMethods?: readonly string[];
 };
 
 export type EligibilityFacts = {
@@ -179,8 +184,12 @@ function evaluatePayment(facts: EligibilityFacts, owner: OwnerProfile): GateVerd
     };
   }
 
+  const accepted = owner.payoutMethods && owner.payoutMethods.length > 0
+    ? owner.payoutMethods
+    : NEPAL_USABLE_PAYOUTS;
+
   const usable = methods.filter((method) =>
-    NEPAL_USABLE_PAYOUTS.some((supported) => method.includes(supported) || supported.includes(method)),
+    accepted.some((supported) => method.includes(supported) || supported.includes(method)),
   );
 
   if (usable.length > 0) {

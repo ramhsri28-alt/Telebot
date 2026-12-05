@@ -151,6 +151,8 @@ export const deliveryRowSchema = z.object({
   chat_id: z.number(),
   module: moduleIdSchema,
   run_key: z.string(),
+  /** 0 = first configured delivery time of the Nepal day, 1 = the second. */
+  slot: z.number().default(0),
   status: deliveryStatusSchema.default("pending"),
   item_ids: z.array(z.string()).default([]),
   message_ids: z.array(z.number()).default([]),
@@ -186,6 +188,20 @@ export const aiUsageRowSchema = z.object({
   created_at: iso,
 });
 export type AiUsageRow = z.infer<typeof aiUsageRowSchema>;
+
+export const ownerSettingsRowSchema = z.object({
+  id: z.string().default("owner"),
+  age: z.number(),
+  country: z.string(),
+  payout_methods: z.array(z.string()).default([]),
+  notifications_enabled: z.boolean().default(true),
+  deliveries_per_day: z.number().default(1),
+  delivery_times: z.array(z.string()).default(["06:00"]),
+  timezone: z.string().default("Asia/Kathmandu"),
+  created_at: iso,
+  updated_at: iso,
+});
+export type OwnerSettingsRow = z.infer<typeof ownerSettingsRowSchema>;
 
 export const subscriptionRowSchema = z.object({
   id: z.string().uuid(),

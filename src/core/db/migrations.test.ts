@@ -74,7 +74,7 @@ describe("migrations", () => {
         order by c.relname`,
     );
 
-    expect(rows.length).toBe(17);
+    expect(rows.length).toBe(18);
     expect(rows.filter((row) => !row.rls)).toEqual([]);
 
     const policies = await db.query<{ count: number }>(
@@ -89,11 +89,11 @@ describe("migrations", () => {
          from information_schema.role_table_grants
         where grantee = 'service_role' and table_schema = 'public' and privilege_type = 'SELECT'`,
     );
-    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(17);
+    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(18);
 
     const rpc = await db.query<{ allowed: boolean }>(
       `select has_function_privilege('service_role',
-         'public.claim_delivery(bigint,text,date,integer,text)', 'execute') as allowed`,
+         'public.claim_delivery(bigint,text,date,integer,text,integer)', 'execute') as allowed`,
     );
     expect(rpc.rows[0]?.allowed).toBe(true);
 
@@ -104,7 +104,7 @@ describe("migrations", () => {
 
     const anonRpc = await db.query<{ allowed: boolean }>(
       `select has_function_privilege('anon',
-         'public.claim_delivery(bigint,text,date,integer,text)', 'execute') as allowed`,
+         'public.claim_delivery(bigint,text,date,integer,text,integer)', 'execute') as allowed`,
     );
     expect(anonRpc.rows[0]?.allowed).toBe(false);
   });
@@ -215,14 +215,14 @@ describe("migrations", () => {
 
   it("grants one lease at a time and escalates a dead lease to unknown", async () => {
     const first = await db.query<{ status: string; attempt: number }>(
-      `select status, attempt from public.claim_delivery(9, 'earning', '2026-12-06', 120000, 'worker-a')`,
+      `select status, attempt from public.claim_delivery(9, 'earning', '2026-12-06', 120000, 'worker-a', 0)`,
     );
     expect(first.rows).toHaveLength(1);
     expect(first.rows[0]?.status).toBe("sending");
     expect(first.rows[0]?.attempt).toBe(1);
 
     const second = await db.query(
-      `select id from public.claim_delivery(9, 'earning', '2026-12-06', 120000, 'worker-b')`,
+      `select id from public.claim_delivery(9, 'earning', '2026-12-06', 120000, 'worker-b', 0)`,
     );
     expect(second.rows).toHaveLength(0);
 
@@ -247,9 +247,68 @@ describe("migrations", () => {
 
     // An ambiguous outcome is never re-claimed automatically.
     const third = await db.query(
-      `select id from public.claim_delivery(9, 'earning', '2026-12-06', 120000, 'worker-c')`,
+      `select id from public.claim_delivery(9, 'earning', '2026-12-06', 120000, 'worker-c', 0)`,
     );
     expect(third.rows).toHaveLength(0);
+  });
+
+  it("claims once per slot, so one Nepal day can be delivered twice", async () => {
+    const first = await db.query<{ slot: number; status: string }>(
+      `select slot, status from public.claim_delivery(11, 'earning', '2026-12-07', 120000, 'worker-a', 0)`,
+    );
+    expect(first.rows[0]?.slot).toBe(0);
+    expect(first.rows[0]?.status).toBe("sending");
+
+    // The same slot is never claimed twice…
+    const again = await db.query(
+      `select id from public.claim_delivery(11, 'earning', '2026-12-07', 120000, 'worker-b', 0)`,
+    );
+    expect(again.rows).toHaveLength(0);
+
+    // …but the second slot of the same day is a separate message.
+    const second = await db.query<{ slot: number; status: string }>(
+      `select slot, status from public.claim_delivery(11, 'earning', '2026-12-07', 120000, 'worker-b', 1)`,
+    );
+    expect(second.rows[0]?.slot).toBe(1);
+    expect(second.rows[0]?.status).toBe("sending");
+
+    await expect(
+      db.query(
+        `insert into public.deliveries (chat_id, module, run_key, slot, status)
+         values (11, 'earning', '2026-12-07', 1, 'pending')`,
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("constrains owner settings to a valid Nepal-time schedule", async () => {
+    await db.query(
+      `update public.owner_settings
+          set age = 18, delivery_times = array['05:00'], deliveries_per_day = 1
+        where id = 'owner'`,
+    );
+
+    const stored = await db.query<{ age: number; delivery_times: string[]; timezone: string }>(
+      `select age, delivery_times, timezone from public.owner_settings where id = 'owner'`,
+    );
+    expect(stored.rows[0]?.age).toBe(18);
+    expect(stored.rows[0]?.delivery_times).toEqual(["05:00"]);
+    expect(stored.rows[0]?.timezone).toBe("Asia/Kathmandu");
+
+    // A second row is impossible: this setting is a singleton.
+    await expect(
+      db.query(`insert into public.owner_settings (id, age) values ('other', 30)`),
+    ).rejects.toThrow();
+
+    // Age outside 13–120, more times than deliveries, and a malformed hour all fail.
+    await expect(db.query(`update public.owner_settings set age = 12`)).rejects.toThrow();
+    await expect(
+      db.query(
+        `update public.owner_settings set delivery_times = array['06:00','18:00'], deliveries_per_day = 1`,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(`update public.owner_settings set delivery_times = array['25:00']`),
+    ).rejects.toThrow();
   });
 
   it("never turns an unknown gate into ineligible, and requires a manual-review state", async () => {

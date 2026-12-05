@@ -143,6 +143,7 @@ export function createFakeQueryClient(
         };
       case "deliveries":
         return {
+          slot: 0,
           status: "pending",
           item_ids: [],
           message_ids: [],
@@ -173,6 +174,19 @@ export function createFakeQueryClient(
         };
       case "subscriptions":
         return { is_enabled: true, delivery_mode: "push" };
+      case "owner_settings":
+        return {
+          id: "owner",
+          age: 17,
+          country: "NP",
+          payout_methods: [],
+          notifications_enabled: true,
+          deliveries_per_day: 1,
+          delivery_times: ["06:00"],
+          timezone: "Asia/Kathmandu",
+        };
+      case "dashboard_login_attempts":
+        return { succeeded: false };
       case "sources":
         return {
           kind: "rss",
@@ -259,12 +273,14 @@ export function createFakeQueryClient(
     const chatId = args.p_chat_id;
     const moduleId = args.p_module;
     const runKey = args.p_run_key;
+    const slot = Number(args.p_slot ?? 0);
 
     let row = list.find(
       (candidate) =>
         candidate.chat_id === chatId &&
         candidate.module === moduleId &&
-        candidate.run_key === runKey,
+        candidate.run_key === runKey &&
+        Number(candidate.slot ?? 0) === slot,
     );
 
     if (!row) {
@@ -274,6 +290,7 @@ export function createFakeQueryClient(
         chat_id: chatId,
         module: moduleId,
         run_key: runKey,
+        slot,
         created_at: stamp(),
         updated_at: stamp(),
       };

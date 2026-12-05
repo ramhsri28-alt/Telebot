@@ -5,7 +5,9 @@ import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
 import { verifyCronAuth } from "@/core/scheduling/cron-auth";
 import { createLogger } from "@/core/scheduling/logger";
+import { planDelivery } from "@/core/scheduling/delivery-plan";
 import { createRunContext } from "@/core/scheduling/run-context";
+import { loadOwnerSettings, ownerProfileOf, settingsDefaultsFromConfig } from "@/core/settings";
 import { createTelegramClient } from "@/core/telegram/client";
 import { resolveRecipients } from "@/core/telegram/deliver";
 import { parseOwnerChatId } from "@/core/telegram/verify";
@@ -66,6 +68,24 @@ export async function GET(request: Request) {
   const runKey = nepalRunKey(now);
   const logger = createLogger({ level: config.config.LOG_LEVEL });
 
+  // Owner profile and delivery schedule come from the owner's saved settings; the
+  // OWNER_AGE / OWNER_COUNTRY environment values are only the first-run fallback.
+  const settings = await loadOwnerSettings(db.data, settingsDefaultsFromConfig(config.config));
+  if (!settings.ok) {
+    logger.error({ code: settings.error.code }, "earning_settings_unavailable");
+    return NextResponse.json(
+      { ok: false, error: "settings_unavailable", runKey },
+      { status: 500, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const deliveryPlan = planDelivery(now, {
+    notificationsEnabled: settings.data.notificationsEnabled,
+    deliveriesPerDay: settings.data.deliveriesPerDay,
+    deliveryTimes: settings.data.deliveryTimes,
+  });
+  const sendNow = deliveryPlan.action === "send";
+
   const context = createRunContext({
     module: "earning",
     runKey,
@@ -82,7 +102,7 @@ export async function GET(request: Request) {
       : null;
 
     let recipients: number[] = [];
-    if (telegram) {
+    if (telegram && sendNow) {
       const resolved = await resolveRecipients(db.data, {
         module: "earning",
         ownerChatId,
@@ -100,10 +120,12 @@ export async function GET(request: Request) {
     const outcome = await runEarningModule({
       db: db.data,
       context,
-      owner: { age: config.config.OWNER_AGE, country: config.config.OWNER_COUNTRY },
+      owner: ownerProfileOf(settings.data),
       now,
       telegram,
       recipients,
+      deliver: sendNow,
+      ...(deliveryPlan.action === "send" ? { deliverySlot: deliveryPlan.slot } : {}),
       leaseOwner: `cron-earning:${randomUUID()}`,
     });
 
@@ -145,6 +167,12 @@ export async function GET(request: Request) {
         items: data.counts,
         persist: data.persist,
         delivery: data.delivery,
+        schedule: {
+          due: sendNow,
+          slot: deliveryPlan.action === "send" ? deliveryPlan.slot : null,
+          nextTime: deliveryPlan.action === "wait" ? deliveryPlan.nextTime : null,
+          reason: deliveryPlan.action === "disabled" ? deliveryPlan.reason : null,
+        },
         ...(settled
           ? {}
           : {

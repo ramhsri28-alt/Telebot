@@ -60,6 +60,8 @@ export type DeliverInput = {
   leaseOwner: string;
   logger?: Logger;
   limit?: number;
+  /** 0 = first configured delivery time of the Nepal day, 1 = the second. */
+  slot?: number;
 };
 
 function toAppError(error: { message: string; code?: string | null }): AppError {
@@ -196,6 +198,7 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
       module: input.module,
       runKey: input.runKey,
       leaseOwner: input.leaseOwner,
+      slot: input.slot ?? 0,
     });
     if (!claimed.ok) {
       outcome.failed.push({ chatId, reason: `claim_failed:${claimed.error.code ?? "db_error"}`, ambiguous: false });

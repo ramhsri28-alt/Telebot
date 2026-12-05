@@ -41,6 +41,7 @@ export {
   eligibilityStatusSchema,
   itemModuleRowSchema,
   itemRowSchema,
+  ownerSettingsRowSchema,
   runRowSchema,
   telegramUserRowSchema,
   type AiUsageRow,
@@ -55,6 +56,7 @@ export {
   type ItemModuleStatus,
   type ItemRow,
   type Language,
+  type OwnerSettingsRow,
   type RunRow,
   type RunStatus,
   type SourceRow,
@@ -74,6 +76,15 @@ export { runsRepo, type RunFinishInput, type RunStartInput } from "./repositorie
 export { deliveriesRepo, type ClaimInput, type ConfirmInput } from "./repositories/deliveries";
 export { aiUsageRepo, type AttemptFinish, type AttemptStart } from "./repositories/ai-usage";
 export { subscriptionsRepo } from "./repositories/subscriptions";
+export {
+  ownerSettingsRepo,
+  type OwnerSettingsWrite,
+} from "./repositories/owner-settings";
+export {
+  LOGIN_WINDOW_MS,
+  MAX_FAILED_ATTEMPTS,
+  dashboardLoginAttemptsRepo,
+} from "./repositories/dashboard-login-attempts";
 export { telegramUsersRepo } from "./repositories/telegram-users";
 export { earningRepo, type EarningDetailUpsert } from "./repositories/earning";
 export { loksewaRepo } from "./repositories/loksewa";

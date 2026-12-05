@@ -1,8 +1,8 @@
 # `supabase` — database migrations
 
-Status: **10 ordered migrations written** (Stages 2–3). They have been executed twice against an
-in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including the grant checks. They have
-**not** been applied to any hosted Supabase project.
+Status: **12 ordered migrations written** (Stages 2–3, plus Stage 6A/6B). They have been executed twice
+against an in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including the grant checks and
+the new settings/slot constraints. They have **not** been applied to any hosted Supabase project.
 
 ## Files
 
@@ -18,6 +18,8 @@ in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including the 
 | `20261204090700_maintenance.sql` | `expire_stale_delivery_leases()`, `prune_operations()` |
 | `20261204100000_candidate_membership.sql` | candidates may exist before eligibility is evaluated |
 | `20261204100100_service_role_grants.sql` | explicit `service_role` grants + default privileges |
+| `20261205090000_owner_settings.sql` | single-row `owner_settings`: age, country, payout routes, notifications, 1–2 Nepal-time deliveries, timezone pinned to `Asia/Kathmandu`, RLS on |
+| `20261205090100_delivery_slots.sql` | `deliveries.slot` + unique `(chat_id, module, run_key, slot)`; `claim_delivery` replaced with a six-argument version (slot defaults to 0) so a Nepal day can be delivered twice |
 
 ## Conventions
 
@@ -44,9 +46,10 @@ environment. Before trusting the hosted schema, verify on the real project:
 2. **Default privileges on an existing project.** `alter default privileges` only affects objects created
    by the role that ran it. If the migrations are applied as `postgres` via the Supabase CLI this is
    correct; confirm new tables created later are still reachable by `service_role`.
-3. **PostgREST exposure and RPC permissions.** `claim_delivery`, `expire_stale_delivery_leases` and
-   `prune_operations` are revoked from `PUBLIC`; confirm they are callable with the service-role key and
-   not exposed to `anon`.
+3. **PostgREST exposure and RPC permissions.** `claim_delivery(bigint, text, date, integer, text,
+   integer)`, `expire_stale_delivery_leases` and `prune_operations` are revoked from `PUBLIC`; confirm
+   they are callable with the service-role key, that the repository's `p_slot` argument matches the
+   function signature, and that none is exposed to `anon`.
 4. **`bigint` JSON representation.** `chat_id` and `message_ids` come back through PostgREST; confirm
    they arrive as JSON numbers for real Telegram ids (above 2^32) and that the row schemas still parse.
 5. **Statement timeout / pooler behaviour.** `prune_operations` and the delivery lease sweep are

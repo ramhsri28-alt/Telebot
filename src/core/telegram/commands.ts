@@ -60,9 +60,9 @@ function helpBlocks(): RenderBlock[] {
   return [
     heading("What this bot does"),
     paragraph(
-      "It finds genuine paid opportunities you can take from Nepal as a 17-year-old — small coding jobs, " +
-        "website builds, automation, scraping, testing and funded competitions — and sends one short " +
-        "briefing a day in Nepal time.",
+      "It finds genuine paid opportunities you can take from Nepal — small coding jobs, website builds, " +
+        "automation, scraping, testing and funded competitions — checks them against the age, country and " +
+        "payout rules you saved in the dashboard, and sends a short briefing in Nepal time.",
     ),
     paragraph("Commands:"),
     paragraph(

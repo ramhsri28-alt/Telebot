@@ -368,11 +368,24 @@ quiet_hours_start time, quiet_hours_end time, last_seen_at`. Exactly one row is 
 match `TELEGRAM_OWNER_CHAT_ID`; the flag is set from env on boot, never from a message.
 
 **`subscriptions`** `chat_id, module, is_enabled bool, delivery_mode (push|digest|off)`,
-unique `(chat_id, module)`.
+unique `(chat_id, module)`. This is where the dashboard's module preferences are stored — one row per
+`(chat, module)`, never a duplicate settings field.
 
-**`deliveries`** `id, chat_id, module, run_key date, item_ids uuid[], message_ids bigint[],
-status (claimed|sent|failed|skipped), attempt int default 0, claimed_at, sent_at, error`,
-unique `(chat_id, module, run_key)` ← **claim + idempotency key.**
+**`owner_settings`** (Stage 6B) — one row, `id = 'owner'`:
+```
+age, country, payout_methods text[], notifications_enabled bool,
+deliveries_per_day smallint check (1|2), delivery_times text[] (HH:MM, ascending),
+timezone text check = 'Asia/Kathmandu'
+```
+Constraints encode the rules: age 13–120, `array_length(delivery_times) = deliveries_per_day`, a time
+format check, and a singleton check. The environment values `OWNER_AGE`/`OWNER_COUNTRY` are only the
+fallback used before the first save; a stored row always wins.
+
+**`deliveries`** `id, chat_id, module, run_key date, slot smallint default 0, item_ids uuid[],
+message_ids bigint[], status (pending|sending|sent|failed|unknown), attempt int default 0, claimed_at,
+sent_at, error`, unique `(chat_id, module, run_key, slot)` ← **claim + idempotency key.**
+`slot` is 0 for the first configured delivery time of the Nepal day and 1 for the second, so
+twice-daily delivery is two independent claims instead of a relaxed uniqueness rule.
 Delivery algorithm: `insert ... on conflict do nothing`; if no row was inserted the message was already
 claimed by another invocation (treat as done, send nothing); otherwise send, then update the row to
 `sent`. A `failed` row may be retried on a later invocation (`attempt` incremented) **only** while the
@@ -483,6 +496,25 @@ invocation on the same Nepali morning target the same day.
 **Auth.** `Authorization: Bearer ${CRON_SECRET}`, timing-safe compare, `401` otherwise, and refuse to
 run when the variable is missing (fail closed).
 
+### 7.4 Owner-configured delivery times (Stage 6B)
+
+The cron expression is no longer the schedule: `/api/cron/deliver` asks `core/scheduling/delivery-plan`
+what the owner's saved settings mean *now*.
+
+- `planDelivery(now, {notificationsEnabled, deliveriesPerDay, deliveryTimes})` returns one of:
+  send (with the due `slot` and how late it is), wait (with the next time), or disabled.
+- A slot becomes due at its `Asia/Kathmandu` wall-clock time and stays due for the rest of the Nepali
+day, so a scheduler that runs late still delivers — late is better than missing.
+- The slot is part of the claim key, so a repeat fire inside a slot sends nothing and the second slot
+  of the day is a genuinely separate message.
+- Times that are malformed, duplicated or beyond `deliveriesPerDay` are ignored, never trusted.
+
+**Scheduling honesty.** Vercel Hobby runs each cron expression at most once a day (±59 min, no retry),
+which cannot express arbitrary times or two deliveries. The supported production setups are (a) one
+fixed daily time matching the cron entry, (b) Vercel Pro, or (c) an external scheduler calling
+`/api/cron/deliver` every 10–15 minutes with the cron bearer token. Option (c) needs no code change
+because the route is cheap and idempotent outside a due slot. `README.md` documents the exact call.
+
 ---
 
 ## 8. Telegram surface
@@ -570,14 +602,20 @@ on sources processed (chunked across the day if a module has more sources than f
 - **Session:** `oc_session = <expiry>.<hmacSHA256(expiry, DASHBOARD_SESSION_SECRET)>`, `HttpOnly`,
   `Secure` in production, `SameSite=Lax`, `Path=/`, 7-day expiry. No server-side session table and no
   JWT library — `node:crypto` only. Verification is signature-first, then expiry.
-- **Enforcement:** `src/middleware.ts` guards `/(dashboard)` and `/api/dashboard/*`; the JSON API
-  returns `401` and the page redirects to `/login`. Cron and Telegram routes never accept the cookie.
+- **Enforcement (Stage 6B correction):** there is no `src/middleware.ts`. The HMAC is verified with
+  `node:crypto`, and edge middleware cannot import it, so `core/dashboard.guardDashboardToken` is called
+  by the server component that renders `/dashboard` and by every `/api/dashboard/*` route. The page
+  redirects to `/login`; the JSON API returns `401`. Cron and Telegram routes never accept the cookie.
 - **Fail closed:** if `DASHBOARD_PASSWORD` or `DASHBOARD_SESSION_SECRET` is unset, the dashboard
   returns `503 dashboard_not_configured` rather than becoming public. `/api/health` reports
   `capabilities.dashboard: false`.
-- **Abuse control:** fixed-window attempt counter keyed by hashed IP in `dashboard_login_attempts`
-  (5 attempts / 15 min), and a constant response delay on failure. No password, hash or secret is ever
-  logged or returned. Read-only routes only — the dashboard performs no writes except its own login.
+- **Abuse control:** fixed-window attempt counter keyed by a salted SHA-256 of the client address in
+  `dashboard_login_attempts` (5 attempts / 15 min, then `429`), and a constant response delay on
+  failure. No password, hash or secret is ever logged or returned.
+- **Writes (Stage 6B):** the settings page is the one owner-facing write surface in the app —
+  `PATCH /api/dashboard/settings` upserts `owner_settings` and the owner's `subscriptions` rows. Every
+  value is validated server-side with Zod; the form is never the validator. The digest pages planned
+  for Stage 8 stay read-only.
 
 ### 10.2 Telegram owner authorisation (correction)
 
@@ -601,8 +639,8 @@ receiving anything.
 | `TELEGRAM_OWNER_CHAT_ID` | yes | Owner's chat; the only source of owner authorisation |
 | `DASHBOARD_PASSWORD` | yes (for dashboard) | Single-owner login password; absent ⇒ dashboard disabled |
 | `DASHBOARD_SESSION_SECRET` | yes (for dashboard) | HMAC key for the session cookie |
-| `OWNER_AGE` | no (default `17`) | Drives the age gate |
-| `OWNER_COUNTRY` | no (default `NP`) | Drives the country gate |
+| `OWNER_AGE` | no (default `17`) | **First-run fallback only** for the age gate; a saved `owner_settings` row wins |
+| `OWNER_COUNTRY` | no (default `NP`) | **First-run fallback only** for the country gate |
 | `AI_ENABLED` | no (default `false`) | Master switch |
 | `AI_PROVIDER` | no | `openai-compatible` \| `anthropic` \| `none` |
 | `AI_BASE_URL` | no | Provider base URL |

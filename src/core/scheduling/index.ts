@@ -6,6 +6,17 @@
 export { parseBearerToken, verifyCronAuth } from "./cron-auth";
 
 export {
+  MINUTES_PER_DAY,
+  effectiveDeliveryTimes,
+  formatTimeOfDay,
+  nepalMinutesOfDay,
+  parseTimeOfDay,
+  planDelivery,
+  type DeliveryPlan,
+  type DeliverySchedule,
+} from "./delivery-plan";
+
+export {
   describeError,
   fromUnknown,
   isAppError,

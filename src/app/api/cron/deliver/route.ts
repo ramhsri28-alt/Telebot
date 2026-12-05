@@ -3,8 +3,10 @@ import { NextResponse } from "next/server";
 
 import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
+import { planDelivery } from "@/core/scheduling/delivery-plan";
 import { verifyCronAuth } from "@/core/scheduling/cron-auth";
 import { createLogger } from "@/core/scheduling/logger";
+import { loadOwnerSettings, settingsDefaultsFromConfig } from "@/core/settings";
 import { createTelegramClient } from "@/core/telegram/client";
 import { deliverBriefing, resolveRecipients } from "@/core/telegram/deliver";
 import { parseOwnerChatId } from "@/core/telegram/verify";
@@ -15,17 +17,26 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Daily delivery sweeper.
+ * Delivery sweeper.
  *
  * Self-sufficient: it never assumes a collection job ran before it. It asks the
  * database whether today's run is ready (`ok`/`partial`), claims each chat's
- * delivery row, sends, then records the outcome. Firing it twice on the same
- * Nepal day sends nothing the second time.
+ * delivery row for the due slot, sends, then records the outcome.
+ *
+ * Timing is the owner's, not the cron's: `planDelivery` decides from the saved
+ * settings whether a configured Nepal-time slot is due, which slot it is, and
+ * whether notifications are on. Firing this route repeatedly is a no-op outside a
+ * due slot, and the per-slot claim makes a second fire inside the same slot a
+ * no-op too.
+ *
+ * Scheduling note: Vercel Hobby crons run **once per expression per day**, so
+ * arbitrary delivery times need an external scheduler calling this route (see
+ * README "Production scheduling"). This route is written for that: it is cheap,
+ * authenticated, idempotent and safe to call every few minutes.
  *
  * Response codes are part of the contract:
- *   200 — the briefing for today is settled (sent, or nothing to do);
- *   409 — today's run is not ready yet (missing / running / failed). Not silent:
- *         the reason is returned and logged, and `/status` shows it to the owner.
+ *   200 — settled (sent, or nothing to do yet: schedule not due / notifications off);
+ *   409 — today's run is not ready yet (missing / running / failed);
  *   401/503 — authorisation or configuration problems.
  */
 export async function GET(request: Request) {
@@ -59,16 +70,52 @@ export async function GET(request: Request) {
     );
   }
 
+  const now = new Date();
+  const runKey = nepalRunKey(now);
+  const logger = createLogger({ level: config.config.LOG_LEVEL });
+
+  const settings = await loadOwnerSettings(db.data, settingsDefaultsFromConfig(config.config));
+  if (!settings.ok) {
+    logger.error({ code: settings.error.code }, "deliver_settings_unavailable");
+    return NextResponse.json(
+      { ok: false, error: "settings_unavailable", runKey },
+      { status: 500, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const plan = planDelivery(now, {
+    notificationsEnabled: settings.data.notificationsEnabled,
+    deliveriesPerDay: settings.data.deliveriesPerDay,
+    deliveryTimes: settings.data.deliveryTimes,
+  });
+
+  if (plan.action === "disabled") {
+    return NextResponse.json(
+      { ok: true, delivered: false, runKey, reason: plan.reason },
+      { status: 200, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  if (plan.action === "wait") {
+    return NextResponse.json(
+      {
+        ok: true,
+        delivered: false,
+        runKey,
+        reason: "before_delivery_time",
+        nextTime: plan.nextTime,
+        waitMinutes: plan.waitMinutes,
+      },
+      { status: 200, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   if (!config.config.TELEGRAM_BOT_TOKEN) {
     return NextResponse.json(
       { ok: false, error: "telegram_not_configured" },
       { status: 503, headers: { "cache-control": "no-store" } },
     );
   }
-
-  const now = new Date();
-  const runKey = nepalRunKey(now);
-  const logger = createLogger({ level: config.config.LOG_LEVEL });
 
   const ownerChatId = parseOwnerChatId(config.config.TELEGRAM_OWNER_CHAT_ID);
 
@@ -89,6 +136,7 @@ export async function GET(request: Request) {
     now,
     recipients: recipients.data,
     leaseOwner: `cron-deliver:${randomUUID()}`,
+    slot: plan.slot,
     logger,
   });
 
@@ -108,6 +156,9 @@ export async function GET(request: Request) {
       ok: settled,
       runKey,
       module: data.module,
+      slot: plan.slot,
+      scheduledTime: plan.scheduledTime,
+      lateMinutes: plan.lateMinutes,
       runStatus: data.runStatus,
       readiness: data.readiness,
       items: data.itemCount,

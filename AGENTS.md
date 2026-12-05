@@ -10,10 +10,16 @@ Read this file completely before writing code. Then read
 > dedupe, `src/core/eligibility`, `src/core/selection`, `src/core/scheduling`). The **Telegram surface**
 > is implemented (`src/core/telegram`, `/api/telegram/webhook`, `/api/cron/deliver`) and unit-tested, and
 > so is the **earning-opportunity module (Stage 6A)** — `src/modules/earning-opportunities` with its own
-> `/api/cron/earning` route. No bot is registered, nothing is deployed, and no source has been fetched
-> against a hosted database, so the earning module is **tested but not live-verified**. Migrations have
-> **not** been applied to any hosted database. The career, news and Lok Sewa modules and the dashboard
-> are **not** implemented. Do not build a module ahead of its approved stage.
+> `/api/cron/earning` route — and the **private settings dashboard (Stage 6B)**: `/login` + `/dashboard`,
+> `PATCH /api/dashboard/settings`, the single-row `owner_settings` table, and a Nepal-time delivery
+> scheduler (`core/scheduling/delivery-plan.ts`) that `/api/cron/{earning,deliver}` obey. No bot is
+> registered, nothing is deployed, no Supabase project exists, and no source has been fetched against a
+> hosted database, so everything is **tested but not live-verified**. Migrations have **not** been applied
+> to any hosted database. The career, news and Lok Sewa modules and the read-only digest dashboard are
+> **not** implemented. Do not build a module ahead of its approved stage.
+>
+> Owner settings supersede the environment: `OWNER_AGE` / `OWNER_COUNTRY` are first-run fallbacks only,
+> and no delivery hour or age may be hardcoded in a route, module or message.
 
 ---
 

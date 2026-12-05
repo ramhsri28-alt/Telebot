@@ -50,6 +50,8 @@ export type EarningRunInput = {
   limit?: number;
   /** `false` collects and stores without sending. */
   deliver?: boolean;
+  /** Delivery slot for the Nepal day (0 = first configured time, 1 = second). */
+  deliverySlot?: number;
   /** Tests may inject the source list. */
   sources?: readonly EarningSource[];
   checkRobots?: boolean;
@@ -115,6 +117,7 @@ async function maybeDeliver(
     recipients,
     leaseOwner: input.leaseOwner ?? `earning-run:${runKey}`,
     ...(input.limit === undefined ? {} : { limit: input.limit }),
+    ...(input.deliverySlot === undefined ? {} : { slot: input.deliverySlot }),
   });
   if (!delivered.ok) return err(delivered.error);
 

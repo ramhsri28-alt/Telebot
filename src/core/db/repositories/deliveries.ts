@@ -17,7 +17,7 @@ import { z } from "zod";
  */
 
 const DELIVERY_COLUMNS =
-  "id,chat_id,module,run_key,status,item_ids,message_ids,attempt,lease_owner,lease_expires_at,claimed_at,sent_at,failed_at,unknown_at,resolved_at,error,degradation_notice,created_at,updated_at";
+  "id,chat_id,module,run_key,slot,status,item_ids,message_ids,attempt,lease_owner,lease_expires_at,claimed_at,sent_at,failed_at,unknown_at,resolved_at,error,degradation_notice,created_at,updated_at";
 
 export type ClaimInput = {
   chatId: number;
@@ -25,6 +25,8 @@ export type ClaimInput = {
   runKey: string;
   leaseOwner: string;
   leaseMs?: number;
+  /** 0 = first configured delivery time of the Nepal day, 1 = the second. */
+  slot?: number;
 };
 
 /**
@@ -36,12 +38,16 @@ async function claim(db: QueryClient, input: ClaimInput): Promise<DbResult<Deliv
   if (!input.leaseOwner) return dbFailInvalid("lease_owner");
 
   const leaseMs = input.leaseMs ?? DELIVERY_LEASE_MS;
+  const slot = input.slot ?? 0;
+  if (!Number.isInteger(slot) || slot < 0 || slot > 1) return dbFailInvalid("slot");
+
   const result = await db.call<unknown>("claim_delivery", {
     p_chat_id: input.chatId,
     p_module: input.module,
     p_run_key: input.runKey,
     p_lease_ms: leaseMs,
     p_lease_owner: input.leaseOwner,
+    p_slot: slot,
   });
   if (!result.ok) return result;
 
@@ -158,7 +164,7 @@ async function releaseExpiredLeases(db: QueryClient, now?: Date): Promise<DbResu
 
 async function get(
   db: QueryClient,
-  input: { chatId: number; module: ModuleId; runKey: string },
+  input: { chatId: number; module: ModuleId; runKey: string; slot?: number },
 ): Promise<DbResult<DeliveryRow | null>> {
   if (!input.runKey) return dbFailInvalid("run_key");
 
@@ -168,6 +174,7 @@ async function get(
       { column: "chat_id", op: "eq", value: input.chatId },
       { column: "module", op: "eq", value: input.module },
       { column: "run_key", op: "eq", value: input.runKey },
+      { column: "slot", op: "eq", value: input.slot ?? 0 },
     ],
     limit: 1,
   });

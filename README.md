@@ -6,7 +6,7 @@ schedule, with zero manual searching.
 
 | | |
 |---|---|
-| **Status** | 🟡 Stages 1–3 (foundation, database layer, shared kernel), the **Telegram delivery surface** and the **earning-opportunity module (Stage 6A)** are implemented and unit-tested. Not live-verified and not deployed: no source has been fetched against a hosted database and no bot is registered. |
+| **Status** | 🟡 Stages 1–3 (foundation, database layer, shared kernel), the **Telegram delivery surface**, the **earning-opportunity module (Stage 6A)** and the **private settings dashboard (Stage 6B)** are implemented and unit-tested. Not live-verified and not deployed: no source has been fetched against a hosted database, no bot is registered and no Supabase project exists yet. |
 | **Stack** | Next.js (App Router) + TypeScript · Vercel Cron · Supabase PostgreSQL · Telegram Bot API |
 | **AI** | Provider-independent gateway; optional LLM, **functional non-AI fallback required** |
 | **Deployment** | Not deployed. Nothing is published. |
@@ -23,16 +23,21 @@ src/core/db/                    Supabase port, typed repositories, delivery stat
 src/core/research/              Fetch guard, parsers, de-duplication, robots
 src/core/eligibility/           The three hard gates (age, country, payment)
 src/core/selection/             Eligibility-aware briefing selection
-src/core/scheduling/            Cron auth, run context, Nepal-time run bookkeeping
+src/core/scheduling/            Cron auth, run context, Nepal-time run bookkeeping, delivery slots
+src/core/settings/              Owner settings: profile, delivery schedule, eligibility re-check
+src/core/dashboard/             Owner-only login, signed session cookie, request guard
 src/core/telegram/              Bot client, rendering, commands, idempotent delivery
+src/app/dashboard/              Private settings page (server-rendered + one small form)
+src/app/login/                  Password form for the single owner
 src/modules/earning-opportunities/  Earning sources, collect → enrich → persist → deliver
 src/shared/                     Cross-module types and pure utilities
 supabase/migrations/            SQL migrations (written and tested locally; never applied to a hosted DB)
 ```
 
-What is **not** built: the career, news and Lok Sewa modules (contract notes only) and the dashboard.
-`/api/cron/career`, `/api/cron/news` and `/api/cron/loksewa` still answer `501` through
-`/api/cron/[module]`.
+What is **not** built: the career, news and Lok Sewa modules (contract notes only) and the read-only
+digest dashboard. `/api/cron/career`, `/api/cron/news` and `/api/cron/loksewa` still answer `501`
+through `/api/cron/[module]`. What *is* built of the dashboard is the private **settings** page
+(`/dashboard`), which writes the owner profile and the delivery schedule.
 
 The earning module is complete end-to-end in code: `/api/cron/earning` collects from six documented
 sources, applies the three eligibility gates, stores the results and delivers the briefing through the
@@ -41,6 +46,62 @@ needs a deployed URL and a hosted database — so treat the first real run as un
 
 Every directory carries a `README.md` stating its single responsibility and what it must **not** do.
 Read `AGENTS.md` before writing any code.
+
+## Owner settings and the delivery schedule
+
+`/dashboard` (behind `/login`) is the single place the owner changes:
+
+| Setting | Effect |
+|---|---|
+| Age | The eligibility **age gate**, now and for every future collection. Saving also re-checks stored earning memberships. |
+| Country (ISO alpha-2) | The **country gate**. |
+| Payout routes | Narrows the **payment gate**. Empty = every Nepal-usable route. |
+| Notifications on/off | The delivery route sends nothing while off. |
+| 1 or 2 deliveries a day, custom times | The Nepal-time schedule the delivery route obeys. |
+| Module preferences | Stored in `subscriptions` for the owner chat (earning, career, news, loksewa). |
+
+These are stored in the single-row `owner_settings` table. `OWNER_AGE` and `OWNER_COUNTRY` are only
+the fallback used before the first save — no age or delivery hour is compiled into the code.
+
+**Authentication.** One password (`DASHBOARD_PASSWORD`) compared in constant time, then a signed
+`HttpOnly` cookie (`oc_session`, 7 days, HMAC with `DASHBOARD_SESSION_SECRET`). Five failed attempts
+per address per 15 minutes are throttled through `dashboard_login_attempts`. If either variable is
+missing the dashboard answers `503` rather than becoming public; every page and API route re-checks
+the cookie server-side (there is deliberately no edge middleware, so the HMAC lives in one runtime).
+
+**Times are Asia/Kathmandu.** Nepal is UTC+05:45 with no daylight saving, so the offset is exact. A
+slot becomes due at its configured time and stays due for the rest of the Nepali day — a late
+scheduler still delivers. Each delivery is claimed per `(chat, module, Nepal day, slot)`, so a second
+delivery the same day is a separate message and a repeat fire in the same slot sends nothing.
+
+### Production scheduling (the Hobby limitation, honestly)
+
+Vercel Cron on the **Hobby** plan runs each expression **at most once per day**, inside the scheduled
+hour (±59 min), and never retries. That cannot honour arbitrary delivery times or two deliveries a
+
+day. The supported production setups are:
+
+1. **One daily delivery at a fixed hour (Hobby-compatible).** Set one delivery time and point the
+   single `/api/cron/deliver` entry in `vercel.json` at the matching UTC hour (Nepal = UTC+05:45).
+   The route still checks the saved time; if the cron fires early it answers `200` with
+   `reason: "before_delivery_time"` and delivers nothing.
+2. **Custom times and/or twice daily (needs an external scheduler).** Keep `/api/cron/earning` on
+   Vercel and call `GET /api/cron/deliver` from a scheduler that can run every 10–15 minutes (for
+   example GitHub Actions on a schedule, cron-job.org, or a Vercel Pro cron). Send the same header
+   the Vercel cron sends:
+
+   ```bash
+   curl -sS -H "Authorization: Bearer $CRON_SECRET" \
+     "https://<your-app>/api/cron/deliver"
+   ```
+
+   The endpoint is cheap and idempotent: outside a due slot it returns immediately, and inside a
+   slot the claim makes the second call a no-op. Nothing else needs to change.
+3. **Vercel Pro** raises the frequency limit; the same route and settings then work without an
+   external scheduler.
+
+The app never pretends a single Hobby cron can do sub-daily work: if the schedule and the cron
+disagree, the saved setting wins and the route says why it did not send.
 
 ## Documents
 
@@ -61,9 +122,15 @@ Read `AGENTS.md` before writing any code.
 
 ## Next step
 
-**Stage 6B — the career-opportunity module**, reusing the earning module's pipeline (collect → enrich →
+**Stage 6C — the career-opportunity module**, reusing the earning module's pipeline (collect → enrich →
 persist → deliver), plus its own `/api/cron/career` route. Stage 5 (the AI gateway) is still unbuilt and
 remains optional: every module works with `AI_ENABLED=false`.
 
-Before any of that, the earning module needs its first live run: apply the migrations to a Supabase
-project, deploy, and call `/api/cron/earning` once with the cron secret.
+Before any of that, two things are still **not verified against real services**:
+
+1. Apply the migrations to a Supabase project, deploy, then save the settings page once and call
+   `/api/cron/earning` with the cron secret — that is the first live run.
+2. Create the Telegram bot and register the webhook — that is the first real delivery.
+
+Until then, the dashboard and the scheduler are **tested, not live-verified**: they are exercised
+against the repository's database port double and a fake clock, never against Supabase or Telegram.

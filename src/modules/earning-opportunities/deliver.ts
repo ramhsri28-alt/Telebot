@@ -23,6 +23,8 @@ export type DeliverEarningInput = {
   leaseOwner: string;
   logger?: Logger;
   limit?: number;
+  /** Delivery slot for the Nepal day (0 = first configured time, 1 = second). */
+  slot?: number;
 };
 
 export async function deliverEarningBriefing(
@@ -38,5 +40,6 @@ export async function deliverEarningBriefing(
     leaseOwner: input.leaseOwner,
     ...(input.logger === undefined ? {} : { logger: input.logger }),
     ...(input.limit === undefined ? {} : { limit: input.limit }),
+    ...(input.slot === undefined ? {} : { slot: input.slot }),
   });
 }

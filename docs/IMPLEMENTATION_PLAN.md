@@ -16,10 +16,11 @@ Rule for every stage: build only that stage, meet its **done when** list, run th
 | Repository skeleton | ✅ directories + per-directory responsibility notes |
 | Project skills (5) | ✅ `.agents/skills/` |
 | `AGENTS.md` | ✅ |
-| Application code | ✅ Stages 1–3 + the Telegram delivery surface + the earning module (Stage 6A); career, news, Lok Sewa and the dashboard are not built |
+| Application code | ✅ Stages 1–3 + the Telegram delivery surface + the earning module (Stage 6A) + the private settings dashboard and owner scheduler (Stage 6B); career, news, Lok Sewa and the read-only digest dashboard are not built |
 | `package.json` / dependencies | ✅ baseline + `@supabase/supabase-js`; `@electric-sql/pglite` (dev, migration tests) |
 | Supabase project, migrations | 🟡 migrations written and tested locally; ⛔ never applied to a hosted project |
 | Telegram bot / webhook | 🟡 implemented and unit-tested (`src/core/telegram`, `/api/telegram/webhook`, `/api/cron/deliver`); no live bot registered, no webhook set, nothing deployed |
+| Settings dashboard | 🟡 `/login` + `/dashboard` and `PATCH /api/dashboard/settings` implemented and unit-tested against the database port double; no Supabase project, so nothing has been saved to a real database |
 | Deployment | ⛔ none |
 
 ---
@@ -199,6 +200,37 @@ a time. Some Nepali portals have no feed — mark them `manual` rather than buil
 
 ---
 
+## Stage 6B — Owner settings dashboard and delivery scheduler
+
+**Status: implemented and unit-tested; not live-verified.**
+
+Delivered
+- `supabase/migrations/20261205090000_owner_settings.sql` — single-row `owner_settings`
+  (age 13–120, ISO country, payout routes, notifications, 1–2 deliveries, ascending `HH:MM` Nepal
+  times, timezone pinned to `Asia/Kathmandu`), RLS on, service-role only.
+- `supabase/migrations/20261205090100_delivery_slots.sql` — `deliveries.slot` and the unique key
+  `(chat_id, module, run_key, slot)`, plus the six-argument `claim_delivery`, so one Nepal day can be
+  delivered twice without weakening the duplicate-send guarantee.
+- `src/core/settings` — Zod-validated settings input, load/save with the env values as first-run
+  fallback only, module preferences in `subscriptions`, and `recomputeEarningEligibility` (an age or
+  country change re-checks stored earning memberships immediately).
+- `src/core/scheduling/delivery-plan.ts` — pure Nepal-time scheduler: due slot, next slot, or
+  disabled, from the saved settings.
+- `src/core/dashboard` — timing-safe password check, HMAC session cookie, request guard, hashed-address
+  throttle. `src/app/login`, `src/app/dashboard`, `/api/dashboard/{login,logout,settings}`.
+- `/api/cron/earning` and `/api/cron/deliver` now read the owner profile and schedule from settings,
+  pass the slot to the claim, and refuse to send when notifications are off or the slot is not due.
+- 49 new tests (380 total): settings persistence and validation, the 17 → 18 eligibility re-check,
+  06:00 → 05:00 and twice-daily scheduling, Nepal-time boundaries, unauthorised dashboard access,
+  login throttling, and the new SQL constraints.
+
+Open
+- Nothing has been saved to a hosted database (no Supabase project yet), and no external scheduler
+  has been configured. Production setup for custom/multiple times is documented in `README.md`
+  ("Production scheduling"); Vercel Hobby alone cannot do it.
+
+---
+
 ## Stage 7 — Module: Nayab Subba Lok Sewa + Telegram bot
 
 **Goal:** the study module and the delivery surface.
@@ -275,7 +307,7 @@ Done when
 |---|---|---|---|
 | B1 | No Supabase project or credentials in this workspace | Stage 2+ | Owner creates/selects a project; keys go to Vercel env / local `.env`, **never** into chat or git |
 | B2 | No Telegram bot token; no public URL for a webhook | Stage 7 | Owner creates the bot with @BotFather; webhook is registered only after a deploy exists |
-| B3 | Vercel Hobby cron is once/day, ±59 min, no retry | Stages 4–7 | Accept daily cadence; if hourly is required, switch to Pro cron or an external scheduler (architecture change) |
+| B3 | Vercel Hobby cron is once/day, ±59 min, no retry | Stages 4–7 | Accept daily cadence; custom or twice-daily delivery (Stage 6B) needs Vercel Pro or an external scheduler calling `/api/cron/deliver` — documented in `README.md` |
 | B4 | Nepali sources: many lack RSS, some restrict scraping | Stage 4, 6 | Source-by-source review; feeds first; `manual` kind where unreliable |
 | B5 | Official Nayab Subba syllabus + past papers must be obtained, not assumed | Stage 7 | Fetch the PSC curriculum in Stage 7 and record its URL; do not reconstruct from memory |
 | B6 | LLM provider undecided (may stay unconfigured) | Stage 5 | Interface + fallback ship regardless; only the live adapter waits on the decision |
