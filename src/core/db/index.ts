@@ -37,10 +37,12 @@ export {
   GATE_NAMES,
   aiUsageRowSchema,
   deliveryRowSchema,
+  earningDetailRowSchema,
   eligibilityStatusSchema,
   itemModuleRowSchema,
   itemRowSchema,
   runRowSchema,
+  telegramUserRowSchema,
   type AiUsageRow,
   type DeliveryRow,
   type DeliveryStatus,
@@ -48,11 +50,14 @@ export {
   type EligibilityVerdict,
   type GateName,
   type GateVerdict,
+  type EarningDetailRow,
   type ItemModuleRow,
   type ItemRow,
   type Language,
   type RunRow,
   type RunStatus,
+  type SubscriptionRow,
+  type TelegramUserRow,
 } from "./schema";
 
 export { itemsRepo, type ItemUpsert } from "./repositories/items";
@@ -67,4 +72,6 @@ export { runsRepo, type RunFinishInput, type RunStartInput } from "./repositorie
 export { deliveriesRepo, type ClaimInput, type ConfirmInput } from "./repositories/deliveries";
 export { aiUsageRepo, type AttemptFinish, type AttemptStart } from "./repositories/ai-usage";
 export { subscriptionsRepo } from "./repositories/subscriptions";
+export { telegramUsersRepo } from "./repositories/telegram-users";
+export { earningRepo } from "./repositories/earning";
 export { loksewaRepo } from "./repositories/loksewa";

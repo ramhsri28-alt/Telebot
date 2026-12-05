@@ -16,10 +16,10 @@ Rule for every stage: build only that stage, meet its **done when** list, run th
 | Repository skeleton | ✅ directories + per-directory responsibility notes |
 | Project skills (5) | ✅ `.agents/skills/` |
 | `AGENTS.md` | ✅ |
-| Application code | ✅ Stages 1–2 — foundation + database layer, no modules |
+| Application code | ✅ Stages 1–3 + the Telegram delivery surface; **no feature modules** |
 | `package.json` / dependencies | ✅ baseline + `@supabase/supabase-js`; `@electric-sql/pglite` (dev, migration tests) |
 | Supabase project, migrations | 🟡 migrations written and tested locally; ⛔ never applied to a hosted project |
-| Telegram bot / webhook | ⛔ none |
+| Telegram bot / webhook | 🟡 implemented and unit-tested (`src/core/telegram`, `/api/telegram/webhook`, `/api/cron/deliver`); no live bot registered, no webhook set, nothing deployed |
 | Deployment | ⛔ none |
 
 ---
@@ -199,6 +199,13 @@ Deliverables
   `render.ts` (blocks → HTML), command handlers.
 - `/api/telegram/webhook` (secret-token verified) and `/api/cron/loksewa` + `/api/cron/deliver`.
 - `scripts/set-telegram-webhook.ts` (owner-run, prints the exact command; performs nothing automatically).
+
+Status of the delivery half: **done ahead of the modules** — `src/core/telegram` (client, verification,
+rendering, splitting, `/start /help /status /latest /stop /resume`, idempotent delivery),
+`/api/telegram/webhook`, `/api/cron/deliver` and the `vercel.json` cron entries exist and are covered by
+75 unit tests (the suite is 263 in total). The webhook-registration script is replaced by a documented `setWebhook` call in
+`src/core/telegram/README.md`. Delivery cannot run until Stage 6 writes a `runs` row: with no run the
+route answers `409 run_missing` rather than sending an empty briefing.
 
 Done when
 - `/start`, `/today`, `/quiz`, `/progress`, `/settings` work against a **test bot** chat.

@@ -6,31 +6,33 @@ schedule, with zero manual searching.
 
 | | |
 |---|---|
-| **Status** | 🟡 Stage 1 (foundation) implemented: build, typecheck, lint, tests, `/api/health`, authenticated cron stub. **No module is implemented yet.** |
+| **Status** | 🟡 Stages 1–3 (foundation, database layer, shared kernel) and the **Telegram delivery surface** are implemented. The **earning-opportunity collector is not built yet**, so no opportunity is collected or stored. |
 | **Stack** | Next.js (App Router) + TypeScript · Vercel Cron · Supabase PostgreSQL · Telegram Bot API |
 | **AI** | Provider-independent gateway; optional LLM, **functional non-AI fallback required** |
 | **Deployment** | Not deployed. Nothing is published. |
 
 ## What exists in this repository right now
 
-This repository contains **documents, folder structure and agent skills only**. There is no
-`package.json`, no dependencies, no credentials and no running server.
-
 ```
 AGENTS.md                       Agent + contributor rules: architecture, standards, security
-README.md                       This file
-docs/
-  REQUIREMENTS.md               Scope, users, module requirements, non-goals, assumptions
-  ARCHITECTURE.md               System design, data model, AI gateway, cron, security
-  IMPLEMENTATION_PLAN.md        Staged build plan, exit criteria, risks, blockers
-.agents/skills/               Five project skills (SKILL.md each)
-src/app/                        Next.js App Router (route groups, API routes) — empty stubs
-src/modules/                    The four independent feature modules
-src/core/                       Shared kernel: ai-gateway, db, telegram, research, config, scheduling
+docs/                           Requirements, architecture, staged plan
+.agents/skills/                 Five project skills (SKILL.md each)
+src/app/                        Next.js App Router: status page, /api/health, cron, Telegram webhook
+src/core/config/                Zod-validated environment, capability flags
+src/core/db/                    Supabase port, typed repositories, delivery state machine
+src/core/research/              Fetch guard, parsers, de-duplication, robots
+src/core/eligibility/           The three hard gates (age, country, payment)
+src/core/selection/             Eligibility-aware briefing selection
+src/core/scheduling/            Cron auth, run context, Nepal-time run bookkeeping
+src/core/telegram/              Bot client, rendering, commands, idempotent delivery
 src/shared/                     Cross-module types and pure utilities
-supabase/migrations/            SQL migrations (empty — schema designed, not written)
-scripts/                        One-off operator scripts (seed, backfill, webhook setup)
+supabase/migrations/            SQL migrations (written and tested locally; never applied to a hosted DB)
 ```
+
+What is **not** built: the four feature modules (`src/modules/*` are contract notes only).
+`/api/cron/[module]` therefore answers `501`, and `/api/cron/deliver` answers `409 run_missing`
+because no `runs` row is ever produced. Telegram commands and delivery are implemented and tested,
+but they have nothing real to show until the earning module collects it.
 
 Every directory carries a `README.md` stating its single responsibility and what it must **not** do.
 Read `AGENTS.md` before writing any code.
@@ -54,5 +56,5 @@ Read `AGENTS.md` before writing any code.
 
 ## Next step
 
-Approval of `docs/IMPLEMENTATION_PLAN.md` Stage 1 (Next.js scaffold + config + Supabase client +
-`/api/health`) before any application code is written.
+Stage 6 — the earning-opportunity module (`sources.ts`, `collect`, `enrich`, `persist`, `deliver`): the
+only missing piece between the implemented Telegram surface and a working daily briefing.

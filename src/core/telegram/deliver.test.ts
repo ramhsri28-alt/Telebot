@@ -1,0 +1,371 @@
+import { describe, expect, it } from "vitest";
+
+import { createFakeQueryClient } from "@/core/db/testing/fake-query-client";
+import type { ItemRow } from "@/core/db";
+
+import { deliverBriefing, selectRecipients } from "./deliver";
+import type { SendMessageOutcome } from "./client";
+import {
+  TEST_NOW,
+  makeItem,
+  makeMembership,
+  scriptedTelegram,
+  sendFailure,
+  uuid,
+} from "./testing";
+import type { Result } from "@/shared/types/result";
+
+const OWNER = 42;
+const RUN_KEY = "2026-12-05";
+
+function runRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: uuid(),
+    module: "earning",
+    run_key: RUN_KEY,
+    status: "ok",
+    started_at: "2026-12-05T01:15:00.000Z",
+    heartbeat_at: "2026-12-05T01:20:00.000Z",
+    finished_at: "2026-12-05T01:20:00.000Z",
+    sources_ok: 3,
+    sources_failed: 0,
+    items_new: 2,
+    items_updated: 0,
+    items_skipped: 0,
+    catchup_days: 0,
+    ai_calls: 0,
+    ai_fallbacks: 0,
+    degradation_notice: null,
+    error: null,
+    stats: {},
+    created_at: "2026-12-05T01:15:00.000Z",
+    updated_at: "2026-12-05T01:20:00.000Z",
+    ...overrides,
+  };
+}
+
+function deliveryRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: uuid(),
+    chat_id: OWNER,
+    module: "earning",
+    run_key: RUN_KEY,
+    status: "sending",
+    item_ids: [],
+    message_ids: [],
+    attempt: 1,
+    lease_owner: "previous-invocation",
+    lease_expires_at: "2026-12-05T01:00:00.000Z",
+    claimed_at: "2026-12-05T00:58:00.000Z",
+    sent_at: null,
+    failed_at: null,
+    unknown_at: null,
+    resolved_at: null,
+    error: null,
+    degradation_notice: null,
+    created_at: "2026-12-05T00:58:00.000Z",
+    updated_at: "2026-12-05T00:58:00.000Z",
+    ...overrides,
+  };
+}
+
+function opportunities(count: number, summary = "A short description."): {
+  items: Record<string, unknown>[];
+  memberships: Record<string, unknown>[];
+} {
+  const items: Record<string, unknown>[] = [];
+  const memberships: Record<string, unknown>[] = [];
+
+  for (let index = 0; index < count; index += 1) {
+    const item: ItemRow = makeItem({ title: `Opportunity ${index + 1}`, summary });
+    items.push({ ...item });
+    memberships.push({ ...makeMembership({ item_id: item.id }) });
+  }
+
+  return { items, memberships };
+}
+
+type Scenario = {
+  run?: Record<string, unknown> | null;
+  deliveries?: Record<string, unknown>[];
+  content?: { items: Record<string, unknown>[]; memberships: Record<string, unknown>[] };
+  subscriptions?: Record<string, unknown>[];
+  telegramUsers?: Record<string, unknown>[];
+  script?: readonly Result<SendMessageOutcome>[];
+  recipients?: readonly number[];
+};
+
+function setup(scenario: Scenario = {}) {
+  const content = scenario.content ?? opportunities(2);
+
+  const fake = createFakeQueryClient(
+    {
+      runs: scenario.run === null ? [] : [scenario.run ?? runRow()],
+      items: content.items,
+      item_modules: content.memberships,
+      deliveries: scenario.deliveries ?? [],
+      subscriptions: scenario.subscriptions ?? [],
+      telegram_users: scenario.telegramUsers ?? [],
+    },
+    { now: () => TEST_NOW },
+  );
+
+  const telegram = scriptedTelegram(scenario.script ?? []);
+  const recipients = scenario.recipients ?? [OWNER];
+
+  const run = (now: Date = TEST_NOW) =>
+    deliverBriefing({
+      db: fake.client,
+      telegram: telegram.client,
+      module: "earning",
+      runKey: RUN_KEY,
+      now,
+      recipients,
+      leaseOwner: "test-invocation",
+    });
+
+  return { fake, telegram, run, recipients };
+}
+
+describe("delivery idempotency", () => {
+  it("sends once and records the Telegram message ids", async () => {
+    const { fake, telegram, run } = setup();
+
+    const outcome = await run();
+
+    expect(outcome.ok).toBe(true);
+    expect(outcome.ok && outcome.data.sent).toHaveLength(1);
+    expect(telegram.sent).toHaveLength(1);
+    expect(telegram.sent[0]?.text).toContain("Opportunity 1");
+
+    const rows = fake.rows("deliveries");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ chat_id: OWNER, status: "sent" });
+    expect((rows[0]?.message_ids as number[]).length).toBeGreaterThan(0);
+    expect((rows[0]?.item_ids as string[]).length).toBe(2);
+  });
+
+  it("sends nothing on a second fire of the same Nepal day", async () => {
+    const { telegram, run } = setup();
+
+    await run();
+    const second = await run(new Date(TEST_NOW.getTime() + 60_000));
+
+    expect(second.ok && second.data.sent).toHaveLength(0);
+    expect(second.ok && second.data.skipped[0]?.reason).toBe("already_delivered_or_in_flight");
+    expect(telegram.sent).toHaveLength(1);
+  });
+
+  it("does not resend after an ambiguous timeout, because the message may have arrived", async () => {
+    const { fake, telegram, run } = setup({ script: [sendFailure("telegram_timeout")] });
+
+    const first = await run();
+    expect(first.ok && first.data.failed[0]?.ambiguous).toBe(true);
+    expect(fake.rows("deliveries")[0]).toMatchObject({ status: "unknown" });
+
+    const second = await run(new Date(TEST_NOW.getTime() + 60_000));
+    expect(second.ok && second.data.sent).toHaveLength(0);
+    expect(telegram.sent).toHaveLength(1);
+  });
+});
+
+describe("readiness gate", () => {
+  it("holds the briefing when the day's run is missing", async () => {
+    const { telegram, run } = setup({ run: null });
+
+    const outcome = await run();
+
+    expect(outcome.ok && outcome.data.readiness).toBe("run_missing");
+    expect(outcome.ok && outcome.data.skipped[0]?.reason).toBe("run_missing");
+    expect(telegram.sent).toHaveLength(0);
+  });
+
+  it("holds the briefing while the run is still running", async () => {
+    const { telegram, run } = setup({ run: runRow({ status: "running", finished_at: null }) });
+
+    const outcome = await run();
+
+    expect(outcome.ok && outcome.data.readiness).toBe("run_running");
+    expect(telegram.sent).toHaveLength(0);
+  });
+
+  it("holds the briefing after a failed run instead of sending an empty one", async () => {
+    const { telegram, run } = setup({ run: runRow({ status: "failed", error: "source_timeout" }) });
+
+    const outcome = await run();
+
+    expect(outcome.ok && outcome.data.readiness).toBe("run_failed");
+    expect(telegram.sent).toHaveLength(0);
+  });
+
+  it("refuses to deliver a partial run that carries no degradation notice", async () => {
+    const { telegram, run } = setup({
+      run: runRow({ status: "partial", degradation_notice: null }),
+    });
+
+    const outcome = await run();
+
+    expect(outcome.ok && outcome.data.readiness).toBe("notice_missing");
+    expect(telegram.sent).toHaveLength(0);
+  });
+
+  it("delivers a partial run with its notice included", async () => {
+    const { telegram, run } = setup({
+      run: runRow({ status: "partial", degradation_notice: "1 of 4 sources failed." }),
+    });
+
+    const outcome = await run();
+
+    expect(outcome.ok && outcome.data.readiness).toBe("ready");
+    expect(telegram.sent[0]?.text).toContain("Partial data — 1 of 4 sources failed.");
+  });
+});
+
+describe("failure handling", () => {
+  it("records a definite failure as failed and retries it on the next fire", async () => {
+    const { fake, telegram, run } = setup({ script: [sendFailure("telegram_bad_request")] });
+
+    const first = await run();
+    expect(first.ok && first.data.failed[0]).toMatchObject({
+      reason: "telegram_bad_request",
+      ambiguous: false,
+    });
+    expect(fake.rows("deliveries")[0]).toMatchObject({ status: "failed", error: "simulated telegram_bad_request" });
+
+    const second = await run(new Date(TEST_NOW.getTime() + 60_000));
+    expect(second.ok && second.data.sent).toHaveLength(1);
+    expect(telegram.sent).toHaveLength(2);
+    expect(fake.rows("deliveries")[0]).toMatchObject({ status: "sent", attempt: 2 });
+  });
+
+  it("records a partially sent briefing as unknown rather than duplicating it", async () => {
+    const content = opportunities(6, "word ".repeat(120));
+    const { fake } = setup({ content });
+
+    // The first part is confirmed, the second fails: the owner already has part of it.
+    const telegram = scriptedTelegram([
+      { ok: true, data: { messageId: 1 } },
+      sendFailure("telegram_bad_request"),
+    ]);
+    const outcome = await deliverBriefing({
+      db: fake.client,
+      telegram: telegram.client,
+      module: "earning",
+      runKey: RUN_KEY,
+      now: TEST_NOW,
+      recipients: [OWNER],
+      leaseOwner: "test-invocation",
+    });
+
+    expect(telegram.sent.length).toBeGreaterThan(1);
+    expect(outcome.ok && outcome.data.failed[0]?.ambiguous).toBe(true);
+    expect(fake.rows("deliveries")[0]).toMatchObject({ status: "unknown" });
+    expect(String(fake.rows("deliveries")[0]?.error)).toContain("partial_delivery");
+  });
+
+  it("deactivates a chat that blocked the bot", async () => {
+    const { fake, run } = setup({
+      script: [sendFailure("telegram_forbidden")],
+      telegramUsers: [
+        {
+          id: uuid(),
+          chat_id: OWNER,
+          role: "owner",
+          language: "en",
+          is_active: true,
+          last_seen_at: null,
+          created_at: TEST_NOW.toISOString(),
+          updated_at: TEST_NOW.toISOString(),
+        },
+      ],
+    });
+
+    await run();
+
+    expect(fake.rows("deliveries")[0]).toMatchObject({ status: "failed" });
+    expect(fake.rows("telegram_users")[0]).toMatchObject({ is_active: false });
+  });
+
+  it("recovers an expired lease to unknown and does not resend", async () => {
+    const { fake, telegram, run } = setup({ deliveries: [deliveryRow()] });
+
+    const outcome = await run();
+
+    expect(outcome.ok && outcome.data.recoveredLeases).toBe(1);
+    expect(outcome.ok && outcome.data.sent).toHaveLength(0);
+    expect(telegram.sent).toHaveLength(0);
+    expect(fake.rows("deliveries")[0]).toMatchObject({ status: "unknown" });
+  });
+});
+
+describe("empty and partial results", () => {
+  it("still sends an honest message when nothing qualified", async () => {
+    const { telegram, run } = setup({ content: { items: [], memberships: [] } });
+
+    const outcome = await run();
+
+    expect(outcome.ok && outcome.data.itemCount).toBe(0);
+    expect(telegram.sent).toHaveLength(1);
+    expect(telegram.sent[0]?.text).toContain("No qualified opportunities today.");
+  });
+
+  it("never delivers an item whose eligibility is not actionable", async () => {
+    const item = makeItem({ title: "Needs checking" });
+    const { telegram, run } = setup({
+      content: {
+        items: [{ ...item }],
+        memberships: [
+          { ...makeMembership({ item_id: item.id, eligibility_status: "needs_confirmation" }) },
+        ],
+      },
+    });
+
+    await run();
+
+    expect(telegram.sent[0]?.text).toContain("No qualified opportunities today.");
+    expect(telegram.sent[0]?.text).not.toContain("Needs checking");
+  });
+});
+
+describe("recipient selection", () => {
+  it("includes the owner without a subscription row", () => {
+    expect(selectRecipients({ ownerChatId: OWNER, subscriptions: [] })).toEqual([OWNER]);
+  });
+
+  it("honours an explicit /stop for the owner", () => {
+    expect(
+      selectRecipients({
+        ownerChatId: OWNER,
+        subscriptions: [],
+        ownerSubscription: {
+          id: uuid(),
+          chat_id: OWNER,
+          module: "earning",
+          is_enabled: false,
+          delivery_mode: "off",
+          created_at: TEST_NOW.toISOString(),
+          updated_at: TEST_NOW.toISOString(),
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it("only includes enabled subscriptions and never duplicates a chat", () => {
+    const base = {
+      module: "earning" as const,
+      delivery_mode: "push" as const,
+      created_at: TEST_NOW.toISOString(),
+      updated_at: TEST_NOW.toISOString(),
+    };
+    const recipients = selectRecipients({
+      ownerChatId: OWNER,
+      subscriptions: [
+        { ...base, id: uuid(), chat_id: 7, is_enabled: true },
+        { ...base, id: uuid(), chat_id: 8, is_enabled: false },
+        { ...base, id: uuid(), chat_id: OWNER, is_enabled: true },
+      ],
+    });
+
+    expect(recipients).toEqual([7, OWNER]);
+  });
+});

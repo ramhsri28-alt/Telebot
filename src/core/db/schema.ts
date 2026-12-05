@@ -230,6 +230,64 @@ export const loksewaReviewRowSchema = z.object({
 });
 export type LoksewaReviewRow = z.infer<typeof loksewaReviewRowSchema>;
 
+/**
+ * PostgREST serialises `numeric` as a string. Parsing it here keeps callers free
+ * of number/string ambiguity while still allowing SQL null ("not stated").
+ */
+const numericish = z.union([
+  z.number(),
+  z.string().transform((value, ctx) => {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "not a number" });
+      return z.NEVER;
+    }
+    return parsed;
+  }),
+  z.null(),
+]);
+
+export const telegramUserRowSchema = z.object({
+  id: z.string().uuid(),
+  chat_id: z.number(),
+  username: z.string().nullable().default(null),
+  first_name: z.string().nullable().default(null),
+  role: z.enum(["owner", "subscriber"]).default("subscriber"),
+  language: z.enum(["ne", "en"]).default("en"),
+  is_active: z.boolean().default(true),
+  quiet_hours_start: z.string().nullable().default(null),
+  quiet_hours_end: z.string().nullable().default(null),
+  last_seen_at: nullableIso,
+  created_at: iso,
+  updated_at: iso,
+});
+export type TelegramUserRow = z.infer<typeof telegramUserRowSchema>;
+
+/**
+ * `earning_opportunities` detail row (1:1 with `items`). Compensation is stored
+ * exactly as the source stated it: a missing value stays `null` ("not stated"),
+ * never `0` and never a guessed conversion.
+ */
+export const earningDetailRowSchema = z.object({
+  item_id: z.string().uuid(),
+  pay_min: numericish.default(null),
+  pay_max: numericish.default(null),
+  currency: z.string().nullable().default(null),
+  pay_period: z.enum(["project", "month", "year", "hour"]).nullable().default(null),
+  is_remote: z.boolean().nullable().default(null),
+  location: z.string().nullable().default(null),
+  eligibility: z.string().nullable().default(null),
+  deadline: z.string().nullable().default(null),
+  min_age: z.number().nullable().default(null),
+  country_scope: z.string().nullable().default(null),
+  payment_methods: z.array(z.string()).default([]),
+  priority_class: z.string().nullable().default(null),
+  eligibility_verdicts: z.array(z.unknown()).default([]),
+  created_at: iso,
+  updated_at: iso,
+});
+export type EarningDetailRow = z.infer<typeof earningDetailRowSchema>;
+
 /** Parse a row batch, reporting column paths only — never cell values. */
 export function parseRows<S extends z.ZodTypeAny>(
   schema: S,

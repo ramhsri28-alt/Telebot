@@ -1,5 +1,5 @@
 import type { ModuleId } from "@/shared/types/modules";
-import { dbFailInvalid, type DbResult, type QueryClient } from "../query-client";
+import { dbFailInvalid, dbOk, type DbResult, type QueryClient } from "../query-client";
 import { parseRows, subscriptionRowSchema, type SubscriptionRow } from "../schema";
 
 const SUBSCRIPTION_COLUMNS =
@@ -48,7 +48,42 @@ async function upsert(
   return parseRows(subscriptionRowSchema, result.data);
 }
 
+async function get(
+  db: QueryClient,
+  input: { chatId: number; module: ModuleId },
+): Promise<DbResult<SubscriptionRow | null>> {
+  if (!Number.isSafeInteger(input.chatId)) return dbFailInvalid("chat_id");
+
+  const result = await db.table<unknown>("subscriptions").select({
+    columns: SUBSCRIPTION_COLUMNS,
+    filters: [
+      { column: "chat_id", op: "eq", value: input.chatId },
+      { column: "module", op: "eq", value: input.module },
+    ],
+    limit: 1,
+  });
+  if (!result.ok) return result;
+  const parsed = parseRows(subscriptionRowSchema, result.data);
+  if (!parsed.ok) return parsed;
+  return dbOk(parsed.data[0] ?? null);
+}
+
+/** `/stop` and `/resume`: one row per (chat, module), never a second row. */
+async function setEnabled(
+  db: QueryClient,
+  input: { chatId: number; module: ModuleId; isEnabled: boolean },
+): Promise<DbResult<SubscriptionRow[]>> {
+  return upsert(db, {
+    chatId: input.chatId,
+    module: input.module,
+    isEnabled: input.isEnabled,
+    deliveryMode: input.isEnabled ? "push" : "off",
+  });
+}
+
 export const subscriptionsRepo = {
   listEnabledForModule,
   upsert,
+  get,
+  setEnabled,
 };

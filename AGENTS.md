@@ -7,9 +7,12 @@ Read this file completely before writing code. Then read
 > **Current state:** **Stages 1–3** are implemented — Next.js + TypeScript app, Zod-validated env,
 > `/api/health`, an authenticated cron stub, the SQL schema in `supabase/migrations/`, the typed
 > repository layer in `src/core/db/`, and the shared kernel (`src/core/research` fetching/parsing/
-> dedupe, `src/core/eligibility`, `src/core/selection`, `src/core/scheduling`). Migrations have **not**
-> been applied to any hosted database. The four modules, Telegram and the dashboard are **not**
-> implemented. Do not build a module ahead of its approved stage.
+> dedupe, `src/core/eligibility`, `src/core/selection`, `src/core/scheduling`). The **Telegram surface**
+> is implemented (`src/core/telegram`, `/api/telegram/webhook`, `/api/cron/deliver`) and unit-tested;
+> no bot is registered and nothing is deployed. Migrations have **not** been applied to any hosted
+> database. The four feature modules and the dashboard are **not** implemented — so the Telegram
+> surface has no collected opportunity to deliver yet. Do not build a module ahead of its approved
+> stage.
 
 ---
 
