@@ -1,0 +1,70 @@
+/**
+ * `core/db` public surface.
+ *
+ * Repositories are the only database API the rest of the app uses. They accept an
+ * injected `QueryClient`, so tests exercise real repository logic against a fake
+ * client while production uses the service-role Supabase adapter.
+ */
+
+export {
+  dbFail,
+  dbOk,
+  type DbError,
+  type DbResult,
+  type Filter,
+  type QueryClient,
+  type SelectOptions,
+} from "./query-client";
+
+export { createSupabaseQueryClient } from "./supabase-query-client";
+export { getQueryClient, resetQueryClientCache } from "./client";
+
+export {
+  DELIVERY_LEASE_MS,
+  DELIVERY_STATES,
+  RUN_STALE_AFTER_MS,
+  canDeliverNow,
+  isDeliveryConfirmed,
+  isLeaseExpired,
+  requiresManualReview,
+  runReadiness,
+  type DeliveryDecision,
+  type RunReadiness,
+} from "./delivery-state";
+
+export {
+  ELIGIBILITY_STATUSES,
+  GATE_NAMES,
+  aiUsageRowSchema,
+  deliveryRowSchema,
+  eligibilityStatusSchema,
+  itemModuleRowSchema,
+  itemRowSchema,
+  runRowSchema,
+  type AiUsageRow,
+  type DeliveryRow,
+  type DeliveryStatus,
+  type EligibilityStatus,
+  type EligibilityVerdict,
+  type GateName,
+  type GateVerdict,
+  type ItemModuleRow,
+  type ItemRow,
+  type Language,
+  type RunRow,
+  type RunStatus,
+} from "./schema";
+
+export { itemsRepo, type ItemUpsert } from "./repositories/items";
+export {
+  itemModulesRepo,
+  type ListMembershipsInput,
+  type MembershipUpsert,
+  type ModuleItem,
+} from "./repositories/item-modules";
+export { sourcesRepo, type SourceOutcome } from "./repositories/sources";
+export { runsRepo, type RunFinishInput, type RunStartInput } from "./repositories/runs";
+export { deliveriesRepo, type ClaimInput, type ConfirmInput } from "./repositories/deliveries";
+export { aiUsageRepo, type AttemptFinish, type AttemptStart } from "./repositories/ai-usage";
+export { subscriptionsRepo } from "./repositories/subscriptions";
+export { loksewaRepo } from "./repositories/loksewa";

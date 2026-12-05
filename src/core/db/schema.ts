@@ -1,0 +1,262 @@
+import { MODULE_IDS, isModuleId, type ModuleId } from "@/shared/types/modules";
+import { z } from "zod";
+import { dbFail, dbOk, type DbResult } from "./query-client";
+
+/**
+ * Row schemas for the tables repositories read. Every row crossing the database
+ * boundary is `unknown` until parsed here (AGENTS.md §2) — a migration drift or a
+ * partial select fails as `invalid_row_shape` instead of producing a half-typed
+ * object deeper in the app.
+ *
+ * Columns the database fills with a default carry the same default here, so a row
+ * returned by an upsert (which may only echo the written columns) still parses.
+ */
+
+export type Language = "ne" | "en" | "other";
+export type RunStatus = "running" | "ok" | "partial" | "failed";
+export type DeliveryStatus = "pending" | "sending" | "sent" | "failed" | "unknown";
+export type ItemModuleStatus = "candidate" | "active" | "expired" | "rejected";
+export type ManualReviewStatus = "none" | "pending" | "approved" | "rejected";
+
+/** Decision 5: the four owner-facing outcomes plus a manual-review state. */
+export const ELIGIBILITY_STATUSES = [
+  "directly_eligible",
+  "guardian_permitted",
+  "needs_confirmation",
+  "manual_review",
+  "ineligible",
+] as const;
+export type EligibilityStatus = (typeof ELIGIBILITY_STATUSES)[number];
+
+/** Gates and their tri-state verdicts (ARCHITECTURE.md §4.3). */
+export const GATE_NAMES = ["age", "country", "payment"] as const;
+export type GateName = (typeof GATE_NAMES)[number];
+export type GateVerdict = "pass" | "fail" | "unknown";
+
+export type EligibilityVerdict = {
+  gate: GateName;
+  verdict: GateVerdict;
+  reason: string;
+};
+
+export const moduleIdSchema = z.custom<ModuleId>((value) => isModuleId(value), {
+  message: "unknown module id",
+});
+
+export const languageSchema = z.enum(["ne", "en", "other"]);
+
+export const runStatusSchema = z.enum(["running", "ok", "partial", "failed"]);
+export const deliveryStatusSchema = z.enum(["pending", "sending", "sent", "failed", "unknown"]);
+export const itemModuleStatusSchema = z.enum(["candidate", "active", "expired", "rejected"]);
+export const eligibilityStatusSchema = z.enum(ELIGIBILITY_STATUSES);
+export const manualReviewStatusSchema = z.enum(["none", "pending", "approved", "rejected"]);
+
+const iso = z.string().min(1);
+const nullableIso = z.string().nullable().default(null);
+
+export const itemRowSchema = z.object({
+  id: z.string().uuid(),
+  source_id: z.string().uuid().nullable().default(null),
+  external_id: z.string().nullable().default(null),
+  url: z.string(),
+  canonical_url: z.string(),
+  url_hash: z.string(),
+  identity_key: z.string(),
+  title: z.string(),
+  title_norm: z.string(),
+  summary: z.string().nullable().default(null),
+  body_excerpt: z.string().nullable().default(null),
+  language: languageSchema.default("en"),
+  category: z.string().nullable().default(null),
+  tags: z.array(z.string()).default([]),
+  published_at: nullableIso,
+  fetched_at: iso,
+  deadline: z.string().nullable().default(null),
+  ai_enriched: z.boolean().default(false),
+  ai_provider: z.string().nullable().default(null),
+  ai_model: z.string().nullable().default(null),
+  cluster_id: z.string().uuid().nullable().default(null),
+  created_at: iso,
+  updated_at: iso,
+});
+export type ItemRow = z.infer<typeof itemRowSchema>;
+
+export const itemModuleRowSchema = z.object({
+  id: z.string().uuid(),
+  item_id: z.string().uuid(),
+  module: moduleIdSchema,
+  score: z.number().default(0),
+  score_breakdown: z.unknown().default(null),
+  priority_class: z.string().nullable().default(null),
+  eligibility_status: eligibilityStatusSchema.nullable().default(null),
+  eligibility_verdicts: z.array(z.unknown()).default([]),
+  manual_review_status: manualReviewStatusSchema.default("none"),
+  manual_review_note: z.string().nullable().default(null),
+  status: itemModuleStatusSchema.default("active"),
+  first_seen_run: z.string().nullable().default(null),
+  last_scored_at: nullableIso,
+  created_at: iso,
+  updated_at: iso,
+});
+export type ItemModuleRow = z.infer<typeof itemModuleRowSchema>;
+
+export const sourceRowSchema = z.object({
+  id: z.string().uuid(),
+  module: moduleIdSchema,
+  name: z.string(),
+  url: z.string(),
+  kind: z.enum(["rss", "json", "html_list", "manual"]).default("rss"),
+  parser_key: z.string().nullable().default(null),
+  language: languageSchema.default("en"),
+  trust: z.number().default(50),
+  is_enabled: z.boolean().default(true),
+  fetch_order: z.number().default(100),
+  last_fetched_at: nullableIso,
+  last_status: z.number().nullable().default(null),
+  last_error: z.string().nullable().default(null),
+  failure_count: z.number().default(0),
+  etag: z.string().nullable().default(null),
+  last_modified: z.string().nullable().default(null),
+  created_at: iso,
+  updated_at: iso,
+});
+export type SourceRow = z.infer<typeof sourceRowSchema>;
+
+export const runRowSchema = z.object({
+  id: z.string().uuid(),
+  module: moduleIdSchema,
+  run_key: z.string(),
+  status: runStatusSchema.default("running"),
+  started_at: iso,
+  heartbeat_at: iso,
+  finished_at: nullableIso,
+  sources_ok: z.number().default(0),
+  sources_failed: z.number().default(0),
+  items_new: z.number().default(0),
+  items_updated: z.number().default(0),
+  items_skipped: z.number().default(0),
+  catchup_days: z.number().default(0),
+  ai_calls: z.number().default(0),
+  ai_fallbacks: z.number().default(0),
+  degradation_notice: z.string().nullable().default(null),
+  error: z.string().nullable().default(null),
+  stats: z.unknown().default({}),
+  created_at: iso,
+  updated_at: iso,
+});
+export type RunRow = z.infer<typeof runRowSchema>;
+
+export const deliveryRowSchema = z.object({
+  id: z.string().uuid(),
+  chat_id: z.number(),
+  module: moduleIdSchema,
+  run_key: z.string(),
+  status: deliveryStatusSchema.default("pending"),
+  item_ids: z.array(z.string()).default([]),
+  message_ids: z.array(z.number()).default([]),
+  attempt: z.number().default(0),
+  lease_owner: z.string().nullable().default(null),
+  lease_expires_at: nullableIso,
+  claimed_at: nullableIso,
+  sent_at: nullableIso,
+  failed_at: nullableIso,
+  unknown_at: nullableIso,
+  resolved_at: nullableIso,
+  error: z.string().nullable().default(null),
+  degradation_notice: z.string().nullable().default(null),
+  created_at: iso,
+  updated_at: iso,
+});
+export type DeliveryRow = z.infer<typeof deliveryRowSchema>;
+
+export const aiUsageRowSchema = z.object({
+  id: z.string().uuid(),
+  module: moduleIdSchema.nullable().default(null),
+  task: z.string(),
+  provider: z.string().nullable().default(null),
+  model: z.string().nullable().default(null),
+  prompt_chars: z.number().nullable().default(null),
+  output_chars: z.number().nullable().default(null),
+  tokens_in: z.number().nullable().default(null),
+  tokens_out: z.number().nullable().default(null),
+  latency_ms: z.number().nullable().default(null),
+  ok: z.boolean().default(false),
+  error_code: z.string().nullable().default(null),
+  attempt_kind: z.enum(["initial", "repair"]).default("initial"),
+  created_at: iso,
+});
+export type AiUsageRow = z.infer<typeof aiUsageRowSchema>;
+
+export const subscriptionRowSchema = z.object({
+  id: z.string().uuid(),
+  chat_id: z.number(),
+  module: moduleIdSchema,
+  is_enabled: z.boolean().default(true),
+  delivery_mode: z.enum(["push", "digest", "off"]).default("push"),
+  created_at: iso,
+  updated_at: iso,
+});
+export type SubscriptionRow = z.infer<typeof subscriptionRowSchema>;
+
+export const loksewaQuestionRowSchema = z.object({
+  id: z.string().uuid(),
+  topic_id: z.string().uuid(),
+  difficulty: z.enum(["easy", "medium", "hard"]).default("medium"),
+  stem_ne: z.string(),
+  stem_en: z.string().nullable().default(null),
+  options: z.unknown(),
+  correct_index: z.number(),
+  explanation_ne: z.string().nullable().default(null),
+  explanation_en: z.string().nullable().default(null),
+  provenance: z.enum(["official_paper", "generated_from_syllabus", "curated"]),
+  source_url: z.string().nullable().default(null),
+  syllabus_ref: z.string(),
+  review_status: z.enum(["draft", "approved", "rejected"]).default("draft"),
+  created_at: iso,
+  updated_at: iso,
+});
+export type LoksewaQuestionRow = z.infer<typeof loksewaQuestionRowSchema>;
+
+export const loksewaReviewRowSchema = z.object({
+  id: z.string().uuid(),
+  chat_id: z.number(),
+  question_id: z.string().uuid(),
+  due_at: iso,
+  interval_index: z.number().default(0),
+  streak: z.number().default(0),
+  ease: z.number().default(2.5),
+  created_at: iso,
+  updated_at: iso,
+});
+export type LoksewaReviewRow = z.infer<typeof loksewaReviewRowSchema>;
+
+/** Parse a row batch, reporting column paths only — never cell values. */
+export function parseRows<S extends z.ZodTypeAny>(
+  schema: S,
+  rows: unknown,
+): DbResult<z.output<S>[]> {
+  const parsed = z.array(schema).safeParse(rows);
+  if (!parsed.success) {
+    const paths = parsed.error.issues
+      .map((issue) => issue.path.join(".") || "(root)")
+      .slice(0, 8)
+      .join(", ");
+    return dbFail({
+      message: `invalid_row_shape: ${paths}`,
+      code: "invalid_row_shape",
+    });
+  }
+  return dbOk(parsed.data);
+}
+
+/** Parse a single row where the caller expects at most one. */
+export function parseFirstRow<S extends z.ZodTypeAny>(
+  schema: S,
+  rows: unknown,
+): DbResult<z.output<S> | null> {
+  const parsed = parseRows(schema, rows);
+  if (!parsed.ok) return parsed;
+  return dbOk(parsed.data[0] ?? null);
+}
+
+export { MODULE_IDS };

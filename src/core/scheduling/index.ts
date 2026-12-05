@@ -1,0 +1,47 @@
+/**
+ * `core/scheduling` public surface: auth, Nepal-day helpers, run context,
+ * logging, errors and run bookkeeping.
+ */
+
+export { parseBearerToken, verifyCronAuth } from "./cron-auth";
+
+export {
+  describeError,
+  fromUnknown,
+  isAppError,
+  isRetryable,
+  moduleError,
+  type ErrorInput,
+  type ErrorStage,
+} from "./errors";
+
+export {
+  createLogger,
+  silentLogger,
+  type LogFields,
+  type LogLevel,
+  type Logger,
+  type LoggerOptions,
+} from "./logger";
+
+export {
+  DEFAULT_AI_CALLS_PER_DAY,
+  DEFAULT_RUN_DURATION_MS,
+  createRunContext,
+  elapsedMs,
+  type RunContext,
+  type RunContextOptions,
+  type RunCounters,
+} from "./run-context";
+
+export {
+  MAX_CATCHUP_DAYS,
+  beginRun,
+  buildDegradationNotice,
+  completeRun,
+  loadRunPlan,
+  planCatchUp,
+  recoverStaleRun,
+  type CatchUpPlan,
+  type CompleteRunInput,
+} from "./runs";
