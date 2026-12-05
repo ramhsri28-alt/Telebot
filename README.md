@@ -111,6 +111,72 @@ disagree, the saved setting wins and the route says why it did not send.
 3. [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) — stages 0–8, each with deliverables,
    acceptance criteria and its dependencies.
 
+## Supabase setup (first time, beginner)
+
+Nothing in this repository talks to a hosted database yet. Follow these steps
+once, in order, to get a real Supabase project wired up. None of them deploys
+anything or touches production data beyond creating the schema in your own
+project.
+
+1. **Create a Supabase account.** Go to https://supabase.com and sign up.
+2. **Create a new project.** Note the database password you choose (you will not
+   need it in the app, but keep it safe). Wait for provisioning to finish.
+3. **Find the project URL and service-role key.** In the project dashboard:
+   **Project Settings → API**. Copy the **Project URL** and the **`service_role`
+   secret key** (not the `anon` key). Never share the service-role key or commit
+   it.
+4. **Configure local environment variables.** Copy `.env.example` to
+   `.env.local` and fill in:
+
+   ```bash
+   SUPABASE_URL=https://<your-project-ref>.supabase.co
+   SUPABASE_SERVICE_ROLE_KEY=<your-service-role-key>
+   ```
+
+   Also set `CRON_SECRET`, `TELEGRAM_*`, `DASHBOARD_PASSWORD` and
+   `DASHBOARD_SESSION_SECRET` if you want those capabilities. Leave `AI_*` as-is
+   unless you have a provider.
+5. **Apply all migrations in the correct order.** They live in
+   `supabase/migrations/` and are applied in filename order. Easiest: use the
+   Supabase CLI against your project:
+
+   ```bash
+   # one-time: install the CLI (https://supabase.com/docs/guides/cli)
+   supabase login
+   supabase link --project-ref <your-project-ref>
+   supabase db push
+   ```
+
+   Or paste each file from `supabase/migrations/` (in filename order) into the
+   Supabase SQL Editor and run them. Re-running is safe: every migration is
+   idempotent.
+6. **Verify the required objects exist.** Run the read-only SQL in
+   `supabase/verify.sql` in the SQL Editor, and/or the Node check:
+
+   ```bash
+   node --env-file=.env.local scripts/verify-supabase.mjs
+   ```
+
+   Both only read; neither modifies or deletes data. The script never prints
+   secret values.
+7. **Configure the same variables in Vercel later** (when you deploy): add
+   `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `TELEGRAM_*`,
+   `DASHBOARD_PASSWORD`, `DASHBOARD_SESSION_SECRET` (and optionally `AI_*`) under
+   Project Settings → Environment Variables. No value may be prefixed
+   `NEXT_PUBLIC_`.
+
+Required tables (18): `sources`, `items`, `item_modules`, `earning_opportunities`,
+`career_opportunities`, `news_clusters`, `news_briefs`, `loksewa_topics`,
+`loksewa_questions`, `loksewa_attempts`, `loksewa_reviews`, `telegram_users`,
+`subscriptions`, `runs`, `deliveries`, `ai_usage`, `dashboard_login_attempts`,
+`owner_settings`.
+
+Required RPCs: `claim_delivery`, `expire_stale_delivery_leases`, `prune_operations`.
+
+See `supabase/README.md` for the hosted-Postgres verification items that only a
+real project can confirm (service-role BYPASSRLS, default privileges, PostgREST
+bigint handling, statement timeouts).
+
 ## Non-negotiable product rules
 
 - **Four independent modules.** A failure or disable of one module must never stop the other three.

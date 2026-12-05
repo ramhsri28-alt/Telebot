@@ -34,6 +34,14 @@ the new settings/slot constraints. They have **not** been applied to any hosted 
   (`prune_operations`) invoked from the daily news cron, not a separate job.
 - No extensions are required: `gen_random_uuid()` is core in PostgreSQL 13+.
 
+## Verification helpers
+
+- `supabase/verify.sql` — read-only SQL checks (tables, RLS, RPCs, grants,
+  singleton row, idempotency constraints). Run in the Supabase SQL Editor.
+- `scripts/verify-supabase.mjs` — Node check using the service-role key:
+  `node --env-file=.env.local scripts/verify-supabase.mjs`. Never prints secrets
+  and never writes data.
+
 ## Still needs hosted Postgres verification
 
 The local PGlite run proves the SQL, constraints, indexes and grant statements, but **not** Supabase's
