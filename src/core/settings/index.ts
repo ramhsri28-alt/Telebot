@@ -8,6 +8,7 @@ import {
   type QueryClient,
 } from "@/core/db";
 import { eligibilityStatus, evaluateEligibility, type OwnerProfile } from "@/core/eligibility";
+import { syncAutomationSchedules } from "@/core/scheduling/automation-schedules";
 import { err, fail, ok, type Result } from "@/shared/types/result";
 import { MODULE_IDS, type ModuleId } from "@/shared/types/modules";
 import {
@@ -61,6 +62,10 @@ export function defaultSettings(defaults: SettingsDefaults): OwnerSettings {
     deliveriesPerDay: DEFAULT_DELIVERIES_PER_DAY,
     deliveryTimes: [DEFAULT_DELIVERY_TIME],
     timezone: NEPAL_TIMEZONE,
+    earningCollectionEnabled: true,
+    earningCollectionTime: "07:00",
+    newsCollectionEnabled: true,
+    newsCollectionTime: "07:15",
   };
 }
 
@@ -81,6 +86,10 @@ export const settingsInputSchema = z
     notificationsEnabled: z.boolean(),
     deliveriesPerDay: z.union([z.literal(1), z.literal(2)]),
     deliveryTimes: z.array(timeSchema).min(1).max(2),
+    earningCollectionEnabled: z.boolean().default(true),
+    earningCollectionTime: timeSchema.default("07:00"),
+    newsCollectionEnabled: z.boolean().default(true),
+    newsCollectionTime: timeSchema.default("07:15"),
   })
   .superRefine((value, ctx) => {
     if (value.deliveryTimes.length !== value.deliveriesPerDay) {
@@ -133,6 +142,10 @@ function fromRow(row: OwnerSettingsRow): OwnerSettings {
     deliveriesPerDay,
     deliveryTimes: times.slice(0, deliveriesPerDay),
     timezone: NEPAL_TIMEZONE,
+    earningCollectionEnabled: row.earning_collection_enabled ?? true,
+    earningCollectionTime: row.earning_collection_time ?? "07:00",
+    newsCollectionEnabled: row.news_collection_enabled ?? true,
+    newsCollectionTime: row.news_collection_time ?? "07:15",
   };
 }
 
@@ -193,6 +206,33 @@ export async function saveOwnerSettings(
     return err(fail("invalid_module_preferences", "Module preferences must be booleans", { stage: "persist" }));
   }
 
+  const previousRow = await ownerSettingsRepo.get(db);
+  const previousSettings =
+    previousRow.ok && previousRow.data ? fromRow(previousRow.data) : null;
+
+  // Sync the real scheduler before persisting, so a failed schedule update does
+  // not leave the database and Vercel schedules out of step. This is a no-op
+  // when the Vercel Schedules runtime is unavailable (local/test).
+  const syncResult = await syncAutomationSchedules({
+    earning: {
+      enabled: parsed.data.earningCollectionEnabled,
+      time: parsed.data.earningCollectionTime,
+    },
+    news: {
+      enabled: parsed.data.newsCollectionEnabled,
+      time: parsed.data.newsCollectionTime,
+    },
+  });
+  if (!syncResult.ok) {
+    return err(
+      fail(
+        "automation_schedule_sync_failed",
+        syncResult.warnings.join("; ") || "automation schedule sync failed",
+        { stage: "schedule" },
+      ),
+    );
+  }
+
   const written = await ownerSettingsRepo.upsert(db, {
     age: parsed.data.age,
     country: parsed.data.country,
@@ -200,12 +240,32 @@ export async function saveOwnerSettings(
     notificationsEnabled: parsed.data.notificationsEnabled,
     deliveriesPerDay: parsed.data.deliveriesPerDay,
     deliveryTimes: parsed.data.deliveryTimes,
+    earningCollectionEnabled: parsed.data.earningCollectionEnabled,
+    earningCollectionTime: parsed.data.earningCollectionTime,
+    newsCollectionEnabled: parsed.data.newsCollectionEnabled,
+    newsCollectionTime: parsed.data.newsCollectionTime,
   });
+  if (!written.ok) {
+    // Best-effort revert of the scheduler to the previously saved state.
+    if (previousSettings) {
+      await syncAutomationSchedules({
+        earning: {
+          enabled: previousSettings.earningCollectionEnabled,
+          time: previousSettings.earningCollectionTime,
+        },
+        news: {
+          enabled: previousSettings.newsCollectionEnabled,
+          time: previousSettings.newsCollectionTime,
+        },
+      }).catch(() => undefined);
+    }
+    return fromDb(written, "settings_write_failed");
+  }
   if (!written.ok) return fromDb(written, "settings_write_failed");
   if (!written.data) return err(fail("settings_write_failed", "The settings row was not returned", { stage: "persist" }));
 
   const settings = fromRow(written.data);
-  const warnings: string[] = [];
+  const warnings: string[] = [...syncResult.warnings];
   const modules: ModulePreferences = {};
 
   const requestedModules = modulesParsed.data;

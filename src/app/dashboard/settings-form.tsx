@@ -48,6 +48,16 @@ export function SettingsForm({
     initialSettings.deliveryTimes.length > 0 ? initialSettings.deliveryTimes : ["06:00"],
   );
   const [modules, setModules] = useState<ModulePreferenceMap>(initialModules);
+  const [earningCollectionEnabled, setEarningCollectionEnabled] = useState(
+    initialSettings.earningCollectionEnabled,
+  );
+  const [earningCollectionTime, setEarningCollectionTime] = useState(
+    initialSettings.earningCollectionTime,
+  );
+  const [newsCollectionEnabled, setNewsCollectionEnabled] = useState(
+    initialSettings.newsCollectionEnabled,
+  );
+  const [newsCollectionTime, setNewsCollectionTime] = useState(initialSettings.newsCollectionTime);
   const [state, setState] = useState<SaveState>({ kind: "idle" });
 
   function changeDeliveriesPerDay(next: 1 | 2) {
@@ -81,6 +91,10 @@ export function SettingsForm({
         notificationsEnabled,
         deliveriesPerDay,
         deliveryTimes: times.slice(0, deliveriesPerDay),
+        earningCollectionEnabled,
+        earningCollectionTime,
+        newsCollectionEnabled,
+        newsCollectionTime,
       },
       modules,
     };
@@ -122,6 +136,10 @@ export function SettingsForm({
       setNotificationsEnabled(body.settings.notificationsEnabled);
       setDeliveriesPerDay(body.settings.deliveriesPerDay);
       setTimes(body.settings.deliveryTimes);
+      setEarningCollectionEnabled(body.settings.earningCollectionEnabled);
+      setEarningCollectionTime(body.settings.earningCollectionTime);
+      setNewsCollectionEnabled(body.settings.newsCollectionEnabled);
+      setNewsCollectionTime(body.settings.newsCollectionTime);
     }
     const moduleUpdates = body.modules;
     if (moduleUpdates) {
@@ -255,6 +273,60 @@ export function SettingsForm({
           Times are wall-clock Nepal time. A delivery still goes out if the scheduler runs late;
           the second delivery on the same day only repeats a slot that has not been sent yet.
         </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Automation schedule (Asia/Kathmandu)</legend>
+        <p className="muted">
+          Collection times are applied to the real scheduler when you save. Use 24-hour
+          Nepal time. Disabling a module stops future collections for it.
+        </p>
+
+        <div className="field">
+          <span className="label">Earnings collection</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={earningCollectionEnabled}
+              onChange={(event) => setEarningCollectionEnabled(event.target.checked)}
+            />
+            Enabled
+          </label>
+          <label htmlFor="earning-collection-time">
+            Time
+            <input
+              id="earning-collection-time"
+              type="time"
+              value={earningCollectionTime}
+              step={60}
+              required
+              onChange={(event) => setEarningCollectionTime(event.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="field">
+          <span className="label">Daily News collection</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={newsCollectionEnabled}
+              onChange={(event) => setNewsCollectionEnabled(event.target.checked)}
+            />
+            Enabled
+          </label>
+          <label htmlFor="news-collection-time">
+            Time
+            <input
+              id="news-collection-time"
+              type="time"
+              value={newsCollectionTime}
+              step={60}
+              required
+              onChange={(event) => setNewsCollectionTime(event.target.value)}
+            />
+          </label>
+        </div>
       </fieldset>
 
       <fieldset>

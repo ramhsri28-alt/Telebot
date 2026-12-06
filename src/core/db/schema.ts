@@ -198,6 +198,10 @@ export const ownerSettingsRowSchema = z.object({
   deliveries_per_day: z.number().default(1),
   delivery_times: z.array(z.string()).default(["06:00"]),
   timezone: z.string().default("Asia/Kathmandu"),
+  earning_collection_enabled: z.boolean().default(true),
+  earning_collection_time: z.string().default("07:00"),
+  news_collection_enabled: z.boolean().default(true),
+  news_collection_time: z.string().default("07:15"),
   created_at: iso,
   updated_at: iso,
 });

@@ -2,16 +2,18 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
-      "path": "/api/cron/earning",
-      "schedule": "15 1 * * *"
-    },
-    {
       "path": "/api/cron/deliver",
       "schedule": "45 1 * * *"
-    },
-    {
-      "path": "/api/cron/news",
-      "schedule": "30 1 * * *"
     }
-  ]
+  ],
+  "functions": {
+    "src/app/api/queues/automation/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "telebot-automation"
+        }
+      ]
+    }
+  }
 }

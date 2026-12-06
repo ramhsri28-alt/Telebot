@@ -63,6 +63,13 @@ export async function GET(request: Request) {
     );
   }
 
+  if (!settings.data.newsCollectionEnabled) {
+    return NextResponse.json(
+      { ok: true, module: "news", runKey, skipped: "disabled" },
+      { status: 200, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   const deliveryPlan = planDelivery(now, {
     notificationsEnabled: settings.data.notificationsEnabled,
     deliveriesPerDay: settings.data.deliveriesPerDay,

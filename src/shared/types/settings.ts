@@ -18,6 +18,11 @@ export type OwnerSettings = {
   /** Wall-clock `HH:MM` in Asia/Kathmandu, ascending, one per delivery. */
   deliveryTimes: string[];
   timezone: typeof NEPAL_TIMEZONE;
+  /** Automation collection schedules controlled from the dashboard. */
+  earningCollectionEnabled: boolean;
+  earningCollectionTime: string;
+  newsCollectionEnabled: boolean;
+  newsCollectionTime: string;
 };
 
 export type SettingsDefaults = { age: number; country: string };

@@ -131,6 +131,10 @@ describe("settings defaults", () => {
         deliveriesPerDay: 1,
         deliveryTimes: ["06:00"],
         timezone: "Asia/Kathmandu",
+        earningCollectionEnabled: true,
+        earningCollectionTime: "07:00",
+        newsCollectionEnabled: true,
+        newsCollectionTime: "07:15",
       },
     });
     expect(defaultSettings(DEFAULTS).timezone).toBe("Asia/Kathmandu");

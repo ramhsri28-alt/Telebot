@@ -44,9 +44,8 @@ function nepalClock(utc: Date): { day: string; hour: number; minute: number } {
 describe("Nepal-time scheduling", () => {
   const crons = readCrons();
 
-  it("schedules both the collection trigger and the delivery sweeper", () => {
+  it("schedules the delivery sweeper", () => {
     const paths = crons.map((cron) => cron.path);
-    expect(paths).toContain("/api/cron/earning");
     expect(paths).toContain("/api/cron/deliver");
   });
 
@@ -58,21 +57,6 @@ describe("Nepal-time scheduling", () => {
     expect(clock.day).toBe("2026-12-05");
     expect(clock.hour).toBe(7);
     expect(clock.minute).toBe(30);
-  });
-
-  it("collects before it delivers, and never relies on the exact minute", () => {
-    const earning = crons.find((cron) => cron.path === "/api/cron/earning");
-    const deliver = crons.find((cron) => cron.path === "/api/cron/deliver");
-    expect(earning).toBeDefined();
-
-    const collect = cronUtcInstant(earning?.schedule ?? "", "2026-12-05");
-    const send = cronUtcInstant(deliver?.schedule ?? "", "2026-12-05");
-    expect(collect.getTime()).toBeLessThan(send.getTime());
-
-    // Vercel can fire up to 59 minutes late; the delivery job still lands on the
-    // same Nepal day, and readiness (not ordering) decides whether it sends.
-    const late = new Date(send.getTime() + 59 * 60_000);
-    expect(nepalRunKey(late)).toBe(nepalRunKey(send));
   });
 
   it("keys the run to the Nepal date, not the UTC date", () => {
