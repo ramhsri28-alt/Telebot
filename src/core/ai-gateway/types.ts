@@ -26,6 +26,8 @@ export const AI_ERROR_CODES = [
   "ai_not_configured",
   /** The Nepal-day allowance in `AI_MAX_CALLS_PER_DAY` is spent. */
   "ai_budget_exhausted",
+  /** The allowance could not be reserved (ledger unreachable), so no call was made. */
+  "ai_budget_unavailable",
   /** 401/403 from the provider: the credential was rejected. */
   "ai_unauthorized",
   /** 429: the provider asked us to slow down. */
@@ -40,6 +42,8 @@ export const AI_ERROR_CODES = [
   "ai_invalid_response",
   /** The model's output was not JSON, or failed schema validation. */
   "ai_invalid_output",
+  /** An unexpected error inside the gateway; the caller still received fallback. */
+  "ai_internal_error",
   /** No provider was attempted at all. */
   "ai_not_run",
 ] as const;

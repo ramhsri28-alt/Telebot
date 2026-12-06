@@ -3,11 +3,15 @@ import { dbFailInvalid, dbOk, type DbResult, type QueryClient } from "../query-c
 import { aiUsageRowSchema, parseFirstRow, type AiUsageRow } from "../schema";
 
 /**
- * AI attempt ledger. Every attempt is written BEFORE the provider call with
+ * AI attempt ledger. Every attempt is reserved BEFORE the provider call with
  * `ok: false`; a crash therefore still consumes budget. The daily cap counts
  * attempts, not successes, over an explicit Nepal-day window `[from, to)`
  * (never a `created_at::date` cast, which is both index-hostile and wrong across
  * the UTC/Nepal boundary).
+ *
+ * The cap is enforced by `reserve_ai_attempt()`, which bumps a per-window counter
+ * row atomically and then writes the ledger row. A read-then-write pair in this
+ * file would be a check-then-act race across concurrent invocations.
  */
 
 const AI_USAGE_COLUMNS =
@@ -93,6 +97,39 @@ async function countAttemptsBetween(
   });
 }
 
+/**
+ * Reserve one attempt, atomically.
+ *
+ * `data: null` means the allowance is spent (callers take the deterministic
+ * path). `ok: false` means the ledger could not be reached at all — callers must
+ * not treat that as permission to call the provider, because that is exactly how
+ * a configured cap becomes an unlimited one.
+ */
+async function reserveAttempt(
+  db: QueryClient,
+  input: AttemptStart,
+  window: { from: Date; to: Date },
+  maxAttempts: number,
+): Promise<DbResult<AiUsageRow | null>> {
+  if (!input.task) return dbFailInvalid("task");
+  if (maxAttempts <= 0) return dbOk(null);
+
+  const result = await db.call<unknown>("reserve_ai_attempt", {
+    p_window_start: window.from.toISOString(),
+    p_window_end: window.to.toISOString(),
+    p_max_attempts: maxAttempts,
+    p_module: input.module,
+    p_task: input.task,
+    p_provider: input.provider,
+    p_model: input.model,
+    p_prompt_chars: input.promptChars ?? null,
+    p_attempt_kind: input.attemptKind ?? "initial",
+  });
+  if (!result.ok) return result;
+
+  return parseFirstRow(aiUsageRowSchema, result.data);
+}
+
 /** True when the day's allowance is spent — callers then take the fallback path. */
 async function isBudgetExhausted(
   db: QueryClient,
@@ -108,6 +145,7 @@ async function isBudgetExhausted(
 
 export const aiUsageRepo = {
   recordAttempt,
+  reserveAttempt,
   finishAttempt,
   countAttemptsBetween,
   isBudgetExhausted,

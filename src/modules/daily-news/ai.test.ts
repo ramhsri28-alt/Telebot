@@ -115,7 +115,7 @@ describe("enrichNewsWithAi — successful response", () => {
     expect(overlay?.category).toBe("nepal");
     expect(overlay?.provider).toBe("stub");
     expect(overlay?.model).toBe("stub-model");
-    expect(overlay?.promptVersion).toBe("news-enrich.v1");
+    expect(overlay?.promptVersion).toBe("news-enrich.v2");
 
     // The deterministic record is the source of truth and is never rewritten.
     expect(record).toEqual(before);

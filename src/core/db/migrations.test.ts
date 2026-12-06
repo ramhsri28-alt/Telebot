@@ -74,7 +74,7 @@ describe("migrations", () => {
         order by c.relname`,
     );
 
-    expect(rows.length).toBe(19);
+    expect(rows.length).toBe(20);
     expect(rows.filter((row) => !row.rls)).toEqual([]);
 
     const policies = await db.query<{ count: number }>(
@@ -542,6 +542,83 @@ describe("migrations", () => {
           and created_at <  now() + interval '1 hour'`,
     );
     expect(rows[0]?.count).toBe(3);
+  });
+
+  it("reserves AI budget atomically and refuses past the cap", async () => {
+    const windowStart = "2026-11-01T00:00:00.000Z";
+    const windowEnd = "2026-11-02T00:00:00.000Z";
+
+    const reserve = (maxAttempts = 3) =>
+      db.query<{ id: string; error_code: string; ok: boolean; prompt_chars: number }>(
+        `select id, error_code, ok, prompt_chars
+           from public.reserve_ai_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [
+          windowStart,
+          windowEnd,
+          maxAttempts,
+          "news",
+          "budget_reservation_test",
+          "openai-compatible",
+          "some-model",
+          42,
+          "initial",
+        ],
+      );
+
+    // A burst of reservations can never exceed the cap: the counter row is
+    // incremented with `on conflict do update ... where used < limit`, so the
+    // eight attempts serialise on that row instead of all seeing `used = 0`.
+    const burst = await Promise.all(Array.from({ length: 8 }, () => reserve()));
+    expect(burst.filter((result) => result.rows.length === 1)).toHaveLength(3);
+
+    // The ledger row is written with `now()`, not the synthetic window start, so
+    // count it by the task this test owns.
+    const stored = await db.query<{ count: number }>(
+      `select count(*)::int as count from public.ai_usage
+        where task = 'budget_reservation_test'`,
+    );
+    expect(stored.rows[0]?.count).toBe(3);
+
+    const counter = await db.query<{ used: number }>(
+      `select used from public.ai_budget where window_start = $1`,
+      [windowStart],
+    );
+    expect(counter.rows[0]?.used).toBe(3);
+
+    // A reserved row is already a consumed attempt: `ok = false`, `attempt`.
+    expect(burst.find((result) => result.rows[0])?.rows[0]).toMatchObject({
+      error_code: "attempt",
+      ok: false,
+      prompt_chars: 42,
+    });
+
+    // Zero means "capped off", never "unlimited".
+    const zero = await reserve(0);
+    expect(zero.rows).toHaveLength(0);
+
+    // A separate window has its own allowance.
+    const nextDay = await db.query<{ id: string }>(
+      `select id from public.reserve_ai_attempt($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        windowEnd,
+        "2026-11-03T00:00:00.000Z",
+        3,
+        "news",
+        "budget_reservation_test",
+        "p",
+        "m",
+        1,
+        "repair",
+      ],
+    );
+    expect(nextDay.rows).toHaveLength(1);
+
+    const grant = await db.query<{ allowed: boolean }>(
+      `select has_function_privilege('service_role',
+         'public.reserve_ai_attempt(timestamptz,timestamptz,integer,text,text,text,text,integer,text)',
+         'execute') as allowed`,
+    );
+    expect(grant.rows[0]?.allowed).toBe(true);
   });
 
   it("prunes resolved operations only, keeping unresolved deliveries", async () => {

@@ -105,8 +105,9 @@ always has a deterministic non-AI path. `src/core/telegram` is the only place th
 - **Eligibility before scoring.** `src/core/eligibility` applies the owner's three hard gates (age,
   country, payment) independently. Only `pass` on all three is actionable; `unknown` is not actionable.
   Never propose a workaround for an age, country, KYC or payout restriction.
-- Every AI **attempt** (including failures, timeouts, invalid output and the repair retry) is written to
-  `ai_usage` and counts against the Nepal-day budget.
+- Every AI **attempt** (including failures, timeouts, invalid output and the repair retry) is reserved in
+  `ai_usage` and counted in `ai_budget` against the Nepal-day budget. The reservation is atomic (one SQL
+  function, never a read-then-write); if it cannot be made, the provider is not called.
 - Never store derived text without `ai_enriched`/`source` provenance flags. Generated Lok Sewa questions
   always carry `provenance` and a syllabus topic citation.
 
@@ -164,7 +165,8 @@ These are hard requirements, not suggestions.
     data. It must never trigger a database write, a Telegram send, or a config change.
 11. **Least privilege in the AI gateway.** Only the minimum text is sent to a provider. Never send API
     keys, chat ids, user identifiers or full page bodies when a summary suffices. Enforce a hard daily
-    call/token budget (`AI_MAX_CALLS_PER_DAY`) with a kill switch (`AI_ENABLED=false`).
+    call/token budget (`AI_MAX_CALLS_PER_DAY`) with a kill switch (`AI_ENABLED=false`). The budget is
+    reserved atomically by `reserve_ai_attempt()`; a ledger failure fails **closed** (no call), never open.
 12. **No production writes without approval.** Deploying, running migrations against a hosted
     database, registering a Telegram webhook or publishing a site are explicit, user-authorised acts.
 
@@ -208,10 +210,16 @@ These are hard requirements, not suggestions.
 ### AI
 
 - No module may import a provider SDK or read `AI_API_KEY`. Only `src/core/ai-gateway` does.
-- The gateway's contract: `generate<T>(task, input, schema) → Result<T>`. It tries the configured
-  provider, validates output against `schema`, and on any failure (disabled, no key, timeout, quota,
-  invalid output, HTTP error) returns the **deterministic fallback** result instead. Callers cannot
-  tell the difference except via provenance metadata.
+- The gateway's contract: `generate({ task, system, user, schema, fallback }) → AiGeneration<T>`. It
+  reserves a budget slot, tries the configured provider, validates output against `schema`, and on any
+  failure (disabled, no key, timeout, quota, reservation failure, invalid output, HTTP error, a throwing
+  adapter) returns the **deterministic fallback** result instead. It never rejects. Callers cannot tell
+  the difference except via provenance metadata.
+- **Prompt injection:** untrusted feed/page text is XML-escaped for `&`, `<`, `>`, `"`, `'` before it is
+  placed between prompt delimiters; the delimiters are written only by our code. Data can never close a
+  tag, open a tag or forge an attribute.
+- `AI_JSON_MODE` (default `true`) controls `response_format: { type: "json_object" }` for
+  OpenAI-compatible providers that reject the field. JSON is always parsed and schema-validated here.
 - Every AI-derived field is labelled (`ai_enriched = true`, `provider`, `model`).
 
 ### Content correctness

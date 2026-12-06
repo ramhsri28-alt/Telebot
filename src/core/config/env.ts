@@ -36,6 +36,15 @@ const booleanFromString = z.preprocess(
     .transform((value) => value === "true"),
 );
 
+/** Same parser, but a capability that is on unless it is switched off. */
+const booleanFromStringDefaultOn = z.preprocess(
+  emptyToUndefined,
+  z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
+);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 
@@ -99,6 +108,9 @@ const envSchema = z.object({
     emptyToUndefined,
     z.coerce.number().int().min(0).max(3).default(1),
   ),
+  // Ask the provider for `response_format: { type: "json_object" }`. On by
+  // default; some OpenAI-compatible gateways reject the field, so it can be off.
+  AI_JSON_MODE: booleanFromStringDefaultOn,
   // Optional single-hop fallback: a second OpenAI-compatible endpoint, tried
   // once the primary has failed recoverably. Absent ⇒ no second hop.
   AI_FALLBACK_BASE_URL: optionalUrl,

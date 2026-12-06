@@ -23,13 +23,18 @@ import type {
  *
  * Resolution order, always terminating in a value:
  *
- *   disabled → unconfigured → daily budget spent → call → parse → validate
+ *   disabled → unconfigured → reserve an attempt → call → parse → validate
  *   → one repair → next provider (single hop) → `fallback()`
  *
- * The caller cannot throw the pipeline off course: `generate` never rejects, and
- * every attempt is written to `ai_usage` before the request leaves the process,
- * so a crash still consumes budget and a silent "AI is never used" state stays
- * visible.
+ * Two invariants matter more than the happy path:
+ *
+ *   1. `generate` never rejects. A provider that throws, a ledger write that
+ *      fails, and a reservation that cannot be made all end in the caller's
+ *      fallback — never in an unhandled rejection.
+ *   2. The daily cap is not advisory. Each provider call reserves a slot through
+ *      `reserve_ai_attempt()`, which increments one counter row atomically and
+ *      then writes the ledger row. If the ledger cannot answer, no call is made:
+ *      a broken counter must never turn `AI_MAX_CALLS_PER_DAY` into "unlimited".
  *
  * This module reads a server-only credential, so it refuses to load in a browser
  * bundle — the same guard `core/config/env` and `core/db/client` use.
@@ -50,9 +55,12 @@ export type AiGatewayOptions = {
   providers?: readonly AiProvider[];
   timeoutMs?: number;
   maxCallsPerDay?: number;
-  /** Retries per provider on a recoverable failure. Clamped to 0–3. */
+  /** Transport retries per provider turn on a recoverable failure. Clamped to 0–3. */
   maxRetries?: number;
-  /** Usage ledger and budget counter. Without it the gateway still works. */
+  /**
+   * Usage ledger and budget counter. Without it there is no ledger and no cap —
+   * a test/dev shape, never a quiet way to exceed a configured limit.
+   */
   db?: QueryClient | null;
   now?: () => Date;
   /** Injected so retry tests do not wait. */
@@ -71,6 +79,11 @@ type AttemptOutcome<T> =
       retryAfterMs: number | null;
     }
   | { kind: "invalid"; message: string };
+
+type Reservation =
+  | { kind: "reserved"; attemptId: string | null }
+  | { kind: "budget_exhausted" }
+  | { kind: "unavailable"; message: string };
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -103,9 +116,14 @@ function clampAttempts(value: number | undefined, fallbackValue: number): number
   return Math.min(3, Math.max(0, Math.trunc(value)));
 }
 
+function clampTimeout(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) return DEFAULT_TIMEOUT_MS;
+  return Math.min(60_000, Math.max(1_000, Math.trunc(value)));
+}
+
 export function createAiGateway(options: AiGatewayOptions): AiGateway {
   const providers = options.providers ?? [];
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = clampTimeout(options.timeoutMs);
   const maxCallsPerDay = options.maxCallsPerDay ?? DEFAULT_MAX_CALLS_PER_DAY;
   const maxRetries = clampAttempts(options.maxRetries, DEFAULT_MAX_RETRIES);
   const db = options.db ?? null;
@@ -115,26 +133,10 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
 
   const enabled = options.enabled && providers.length > 0;
 
-  async function startAttempt(
-    provider: AiProvider,
-    request: AiGenerateRequest<unknown>,
-    attemptKind: "initial" | "repair",
-    promptChars: number,
-  ): Promise<string | null> {
-    if (!db) return null;
-    const recorded = await aiUsageRepo.recordAttempt(db, {
-      module: request.moduleId ?? null,
-      task: request.task,
-      provider: provider.name,
-      model: provider.model,
-      promptChars,
-      attemptKind,
-    });
-    // The ledger is bookkeeping, not a gate: a database hiccup must not stop the
-    // AI call, and must not stop the run either.
-    return recorded.ok ? recorded.data.id : null;
-  }
-
+  /**
+   * Ledger bookkeeping. It is never allowed to fail the generation: an
+   * `ai_usage` row that cannot be finished is a warning, not a lost digest.
+   */
   async function finishAttempt(
     attemptId: string | null,
     outcome: {
@@ -147,6 +149,7 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
     },
   ): Promise<void> {
     if (!db || !attemptId) return;
+
     const patch: Parameters<typeof aiUsageRepo.finishAttempt>[2] = {
       ok: outcome.ok,
       latencyMs: outcome.latencyMs,
@@ -155,7 +158,91 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
     if (outcome.outputChars !== undefined) patch.outputChars = outcome.outputChars;
     if (typeof outcome.tokensIn === "number") patch.tokensIn = outcome.tokensIn;
     if (typeof outcome.tokensOut === "number") patch.tokensOut = outcome.tokensOut;
-    await aiUsageRepo.finishAttempt(db, attemptId, patch);
+
+    try {
+      const finished = await aiUsageRepo.finishAttempt(db, attemptId, patch);
+      if (!finished.ok) {
+        log({
+          level: "warn",
+          stage: "ai",
+          event: "ledger_write_failed",
+          error_code: finished.error.code ?? "db_error",
+        });
+      }
+    } catch {
+      log({
+        level: "warn",
+        stage: "ai",
+        event: "ledger_write_failed",
+        error_code: "db_exception",
+      });
+    }
+  }
+
+  /**
+   * Reserve one attempt, atomically.
+   *
+   * `budget_exhausted` is the normal end of a spent day. `unavailable` means the
+   * ledger could not answer at all and the call is *not* made — failing closed is
+   * the only behaviour that keeps a configured cap meaningful.
+   *
+   * The slot is taken by a single SQL function so that two concurrent
+   * invocations cannot both take the last one.
+   */
+  async function reserveAttempt(
+    provider: AiProvider,
+    request: AiGenerateRequest<unknown>,
+    attemptKind: "initial" | "repair",
+    promptChars: number,
+  ): Promise<Reservation> {
+    if (!db) return { kind: "reserved", attemptId: null };
+
+    const unavailable: Reservation = {
+      kind: "unavailable",
+      message: "the AI budget could not be reserved; using the deterministic path",
+    };
+
+    const input = {
+      module: request.moduleId ?? null,
+      task: request.task,
+      provider: provider.name,
+      model: provider.model,
+      promptChars,
+      attemptKind,
+    };
+
+    try {
+      const reserved = await aiUsageRepo.reserveAttempt(
+        db,
+        input,
+        nepalDayWindow(now()),
+        maxCallsPerDay,
+      );
+
+      if (!reserved.ok) {
+        log({
+          level: "error",
+          stage: "ai",
+          event: "reservation_failed",
+          task: request.task,
+          provider: provider.name,
+          error_code: reserved.error.code ?? "db_error",
+        });
+        return unavailable;
+      }
+      if (reserved.data === null) return { kind: "budget_exhausted" };
+      return { kind: "reserved", attemptId: reserved.data.id };
+    } catch {
+      log({
+        level: "error",
+        stage: "ai",
+        event: "reservation_failed",
+        task: request.task,
+        provider: provider.name,
+        error_code: "db_exception",
+      });
+      return unavailable;
+    }
   }
 
   async function callProvider<T>(
@@ -163,18 +250,36 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
     request: AiGenerateRequest<T>,
     user: string,
     attemptKind: "initial" | "repair",
+    attemptId: string | null,
   ): Promise<AttemptOutcome<T>> {
     const startedAt = Date.now();
-    const attemptId = await startAttempt(provider, request, attemptKind, user.length);
 
-    const result: AiProviderResult = await provider.complete({
-      model: provider.model,
-      system: request.system,
-      user,
-      maxTokens: request.maxTokens ?? 600,
-      temperature: request.temperature ?? 0.1,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    let result: AiProviderResult;
+    try {
+      result = await provider.complete({
+        model: provider.model,
+        system: request.system,
+        user,
+        maxTokens: request.maxTokens ?? 600,
+        temperature: request.temperature ?? 0.1,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      // An adapter is external code. A throw is a provider failure with a safe,
+      // provider-independent code — not a gateway exception.
+      await finishAttempt(attemptId, {
+        ok: false,
+        errorCode: "ai_unavailable",
+        latencyMs: Math.max(0, Date.now() - startedAt),
+      });
+      return {
+        kind: "failure",
+        code: "ai_unavailable",
+        message: "provider threw before returning a result",
+        retryable: true,
+        retryAfterMs: null,
+      };
+    }
 
     const latencyMs = Math.max(0, Date.now() - startedAt);
 
@@ -222,26 +327,7 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
     };
   }
 
-  async function overBudget(): Promise<boolean> {
-    if (!db) return false;
-    const window = nepalDayWindow(now());
-    const exhausted = await aiUsageRepo.isBudgetExhausted(db, window, maxCallsPerDay);
-    if (!exhausted.ok) {
-      log({
-        level: "warn",
-        stage: "ai",
-        event: "budget_check_failed",
-        error_code: exhausted.error.code ?? "db_error",
-      });
-      // Unknown budget is treated as available: the ledger row written before
-      // each call still caps nothing, but a broken counter must not silently
-      // disable a configured provider.
-      return false;
-    }
-    return exhausted.data;
-  }
-
-  async function generate<T>(request: AiGenerateRequest<T>): Promise<AiGeneration<T>> {
+  async function runGenerate<T>(request: AiGenerateRequest<T>): Promise<AiGeneration<T>> {
     const startedAt = Date.now();
     let attempts = 0;
 
@@ -286,14 +372,6 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
         null,
       );
     }
-    if (await overBudget()) {
-      return fallback(
-        "ai_budget_exhausted",
-        "the daily AI call allowance is spent; using the deterministic path",
-        null,
-        null,
-      );
-    }
 
     let lastCode: AiErrorCode = "ai_not_run";
     let lastMessage = "no provider answered";
@@ -307,13 +385,47 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
       let user = request.user;
       let attemptKind: "initial" | "repair" = "initial";
       let repairUsed = false;
-      let attemptIndex = 0;
+      // Transport retries are counted separately from the single repair. A repair
+      // is a new turn with a corrected instruction, not a retry of a failed one,
+      // so it gets its own retry allowance instead of consuming the initial turn's.
+      let transportRetries = 0;
 
-      // The loop is bounded by construction: at most `maxRetries + 1` provider
-      // calls, plus exactly one repair call, per provider.
+      // Bounded by construction: at most `maxRetries + 1` calls per turn, one
+      // repair turn, and `maxRetries + 1` calls for that turn.
       for (;;) {
+        const reservation = await reserveAttempt(
+          provider,
+          request,
+          attemptKind,
+          // What the provider actually receives: system + user turn, in characters.
+          request.system.length + user.length,
+        );
+
+        if (reservation.kind === "budget_exhausted") {
+          return fallback(
+            "ai_budget_exhausted",
+            "the daily AI call allowance is spent; using the deterministic path",
+            null,
+            null,
+          );
+        }
+        if (reservation.kind === "unavailable") {
+          return fallback(
+            "ai_budget_unavailable",
+            reservation.message,
+            provider.name,
+            provider.model,
+          );
+        }
+
         attempts += 1;
-        const outcome = await callProvider(provider, request, user, attemptKind);
+        const outcome = await callProvider(
+          provider,
+          request,
+          user,
+          attemptKind,
+          reservation.attemptId,
+        );
 
         if (outcome.kind === "value") {
           return {
@@ -329,10 +441,10 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
         if (outcome.kind === "failure") {
           lastCode = outcome.code;
           lastMessage = outcome.message;
-          if (outcome.retryable && attemptIndex < maxRetries) {
+          if (outcome.retryable && transportRetries < maxRetries) {
+            transportRetries += 1;
             const delay = Math.min(outcome.retryAfterMs ?? 250, MAX_RETRY_DELAY_MS);
             if (delay > 0) await sleep(delay);
-            attemptIndex += 1;
             continue;
           }
           break;
@@ -344,8 +456,8 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
         lastMessage = `model output did not match the required schema (fields: ${outcome.message})`;
         if (!repairUsed) {
           repairUsed = true;
+          transportRetries = 0;
           attemptKind = "repair";
-          attemptIndex += 1;
           user = `${request.user}\n\nYour previous reply was rejected because it did not match the required JSON schema (fields: ${outcome.message}). Reply again with one JSON object that follows the schema exactly. Use only the information above.`;
           continue;
         }
@@ -354,6 +466,32 @@ export function createAiGateway(options: AiGatewayOptions): AiGateway {
     }
 
     return fallback(lastCode, lastMessage, lastProvider, lastModel);
+  }
+
+  async function generate<T>(request: AiGenerateRequest<T>): Promise<AiGeneration<T>> {
+    try {
+      return await runGenerate(request);
+    } catch {
+      // Last line of defence: whatever escaped (a malformed schema, a custom
+      // provider, a clock failure), the caller gets its own fallback value.
+      const message = "the AI gateway failed unexpectedly; using the deterministic path";
+      log({
+        level: "error",
+        stage: "ai",
+        event: "internal_error",
+        task: request.task,
+        error_code: "ai_internal_error",
+      });
+      return {
+        source: "fallback",
+        value: request.fallback({ code: "ai_internal_error", message, provider: null, model: null }),
+        reason: "ai_internal_error",
+        message,
+        provider: null,
+        model: null,
+        attempts: 0,
+      };
+    }
   }
 
   return {
@@ -402,6 +540,7 @@ export function createAiGatewayFromConfig(
   const baseUrl = config.AI_BASE_URL;
   const apiKey = config.AI_API_KEY;
   const model = config.AI_MODEL;
+  const jsonMode = config.AI_JSON_MODE;
 
   if (
     config.AI_PROVIDER === "openai-compatible" &&
@@ -414,6 +553,7 @@ export function createAiGatewayFromConfig(
         baseUrl,
         apiKey,
         model,
+        jsonMode,
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       }),
     );
@@ -436,6 +576,7 @@ export function createAiGatewayFromConfig(
         apiKey: fallbackKey,
         model: fallbackModel,
         name: "openai-compatible-fallback",
+        jsonMode,
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
       }),
     );

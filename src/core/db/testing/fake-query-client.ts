@@ -361,9 +361,50 @@ export function createFakeQueryClient(
     return dbOk(expired);
   }
 
+  /**
+   * Emulates `reserve_ai_attempt()`: count the window, then insert, only while
+   * under the cap. The real function does both in one transaction under an
+   * advisory lock; here calls are sequential, so the ordering is enough.
+   */
+  function reserveAiAttempt(args: Record<string, unknown>): DbResult<Row[]> {
+    const max = Number(args.p_max_attempts ?? 0);
+    if (!Number.isFinite(max) || max < 0) {
+      return dbFail({ message: "invalid_argument:p_max_attempts", code: "invalid_argument" });
+    }
+    if (max === 0) return dbOk([]);
+
+    const from = new Date(String(args.p_window_start)).getTime();
+    const to = new Date(String(args.p_window_end)).getTime();
+    const used = rows("ai_usage").filter((row) => {
+      const at = new Date(String(row.created_at)).getTime();
+      return at >= from && at < to;
+    }).length;
+    if (used >= max) return dbOk([]);
+
+    const created: Row = {
+      ...defaultsFor("ai_usage"),
+      id: nextId(),
+      task: args.p_task,
+      module: args.p_module ?? null,
+      provider: args.p_provider ?? null,
+      model: args.p_model ?? null,
+      prompt_chars: args.p_prompt_chars ?? null,
+      attempt_kind: args.p_attempt_kind ?? "initial",
+      ok: false,
+      error_code: "attempt",
+      created_at: stamp(),
+      updated_at: stamp(),
+    };
+    rows("ai_usage").push(created);
+    return dbOk([{ ...created }]);
+  }
+
   const client: QueryClient = {
     table,
     async call<T>(fn: string, args: Record<string, unknown>): Promise<DbResult<T>> {
+      if (fn === "reserve_ai_attempt") {
+        return reserveAiAttempt(args) as unknown as DbResult<T>;
+      }
       if (fn === "claim_delivery") return claimDelivery(args) as unknown as DbResult<T>;
       if (fn === "expire_stale_delivery_leases") return expireLeases(args) as unknown as DbResult<T>;
       return dbFail({ message: `unknown_rpc:${fn}` }) as unknown as DbResult<T>;

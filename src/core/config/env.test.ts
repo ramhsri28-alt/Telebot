@@ -74,6 +74,16 @@ describe("readConfig", () => {
     }
   });
 
+  it("asks providers for JSON mode by default, and can be switched off", () => {
+    const base = readConfig({});
+    expect(base.ok).toBe(true);
+    if (base.ok) expect(base.config.AI_JSON_MODE).toBe(true);
+
+    const off = readConfig({ AI_JSON_MODE: "false" });
+    expect(off.ok).toBe(true);
+    if (off.ok) expect(off.config.AI_JSON_MODE).toBe(false);
+  });
+
   it("rejects invalid values with the offending variable name, not the value", () => {
     const result = readConfig({ CRON_MAX_DURATION_MS: "999999", TELEGRAM_OWNER_CHAT_ID: "abc" });
     expect(result.ok).toBe(false);

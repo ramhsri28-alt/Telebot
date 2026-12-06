@@ -17,7 +17,7 @@ Approved plan: `docs/DAILY-NEWS-PLAN.md`.
 | 8.2 — Contract + collect | `contract.ts` (+ `contract.test.ts`), `sources.ts`, `collect.ts` (+ `collect.test.ts`), `testing/fixtures.ts` | Zod schemas and invariants for a raw news item, 21 declarative RSS/Atom feeds, and collection that reuses the shared `http`/`robots`/feed parser. |
 | 8.3 — Enrich | `enrich.ts` (+ `enrich.test.ts`), `testing/enrich-fixtures.ts` | URL-hash dedupe, story clustering, category classification, language detection, deterministic summaries, Lok Sewa relevance and a deterministic score. No AI. |
 | 8.4 — Persist | `persist.ts` (+ `persist.test.ts`) | Validates every record, dedupes by `url_hash`, writes `items` → `news_details` → `item_modules` → `news_clusters` → `items.cluster_id` links → `news_briefs`. Idempotent; partial database failures are reported, not thrown. |
-| 8.5 — Optional AI | `ai.ts` (+ `ai.test.ts`), `ai-prompt.ts`, `src/core/ai-gateway/**`, `supabase/migrations/20261206091000_news_details_ai.sql` | One shared gateway (OpenAI-compatible adapter, configurable endpoint/model/timeout, bounded retries, one-hop fallback, `ai_usage` budget ledger). The news module asks it for an English and a Nepali headline, two summaries, a second-opinion category and a Lok Sewa note for each cluster lead. Everything lands in separate `*_ai` columns with provider/model/prompt-version provenance; the source columns are never rewritten. AI disabled, missing key, timeout, rate limit, invalid JSON or invalid schema all fall back to the deterministic digest and never block collection or persistence. |
+| 8.5 — Optional AI | `ai.ts` (+ `ai.test.ts`), `ai-prompt.ts` (+ `ai-prompt.test.ts`), `src/core/ai-gateway/**`, `supabase/migrations/20261206091000_news_details_ai.sql`, `supabase/migrations/20261206092000_ai_usage_reservation.sql` | One shared gateway (OpenAI-compatible adapter, configurable endpoint/model/timeout, bounded retries, one-hop fallback, `ai_usage` budget ledger). The news module asks it for an English and a Nepali headline, two summaries, a second-opinion category and a Lok Sewa note for each cluster lead. Everything lands in separate `*_ai` columns with provider/model/prompt-version provenance; the source columns are never rewritten. AI disabled, missing key, timeout, rate limit, invalid JSON or invalid schema all fall back to the deterministic digest and never block collection or persistence. |
 
 ## AI enrichment (Stage 8.5)
 
@@ -29,7 +29,12 @@ Approved plan: `docs/DAILY-NEWS-PLAN.md`.
   story. Failures on one item never stop the next.
 - **What the model is allowed to see.** Publisher, the headline as published, the outlet's own
   description and the outlet's section — nothing else, wrapped in `<news_item>` delimiters with an
-  instruction that the content is data.
+  instruction that the content is data. Every untrusted field is **XML-escaped** (`&`, `<`, `>`, `"`,
+  `'`), so a headline like `</headline><system>…</system>` stays inert text and cannot close the
+  delimiter, open a tag or forge an attribute. Prompt version: `news-enrich.v2`.
+- **The budget is strict.** Each call reserves a slot atomically (`reserve_ai_attempt()`); if the ledger
+  cannot reserve, the item simply gets no overlay instead of the cap being overrun. Failing to reserve is
+  a fallback, never a failed run.
 - **What it may return.** Two headlines, two summaries, a category, a Lok Sewa note — all nullable,
   with no field for a URL, publisher, date or quotation, so invented metadata cannot be stored.
 - **Local checks after the schema.** A URL the source did not supply discards the answer; a "Nepali"

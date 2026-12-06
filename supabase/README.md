@@ -1,8 +1,9 @@
 # `supabase` — database migrations
 
-Status: **12 ordered migrations written** (Stages 2–3, plus Stage 6A/6B). They have been executed twice
-against an in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including the grant checks and
-the new settings/slot constraints. They have **not** been applied to any hosted Supabase project.
+Status: **15 ordered migrations written** (Stages 2–3, 6A/6B, 8.1, 8.5 and the 8.5 review). They have
+been executed twice against an in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including
+the grant checks, the settings/slot constraints, the news tables and a concurrent burst against the AI
+budget reservation. They have **not** been applied to any hosted Supabase project.
 
 ## Files
 
@@ -20,6 +21,9 @@ the new settings/slot constraints. They have **not** been applied to any hosted 
 | `20261204100100_service_role_grants.sql` | explicit `service_role` grants + default privileges |
 | `20261205090000_owner_settings.sql` | single-row `owner_settings`: age, country, payout routes, notifications, 1–2 Nepal-time deliveries, timezone pinned to `Asia/Kathmandu`, RLS on |
 | `20261205090100_delivery_slots.sql` | `deliveries.slot` + unique `(chat_id, module, run_key, slot)`; `claim_delivery` replaced with a six-argument version (slot defaults to 0) so a Nepal day can be delivered twice |
+| `20261206090000_news_details.sql` | `news_details` (1:1 with `items`): category allow-list, http(s) source URL, headline-presence guard, RLS on, service-role grant |
+| `20261206091000_news_details_ai.sql` | Additive `*_ai` columns on `news_details` plus provenance and length constraints; AI output never overwrites the source text |
+| `20261206092000_ai_usage_reservation.sql` | `ai_budget` (one counter row per budget window, RLS on) and `reserve_ai_attempt(...)`: atomic daily AI cap, revoked from `PUBLIC`, granted to `service_role` |
 
 ## Conventions
 
@@ -65,3 +69,9 @@ environment. Before trusting the hosted schema, verify on the real project:
    timeout through the pooler.
 6. **Migration ordering via the Supabase CLI.** Apply the files to a disposable branch project in
    filename order and confirm a second `db push` is a no-op (local idempotency is already tested).
+7. **AI budget reservation.** `public.reserve_ai_attempt(timestamptz, timestamptz, integer, text, text,
+   text, text, integer, text)` must be callable with the service-role key and must not be exposed to
+   `anon`/`authenticated`. Run two invocations concurrently (two SQL sessions) with a limit of 1 against a
+   fresh window and confirm exactly one row is returned; the local PGlite run is single-connection, so it
+   proves the counter logic but not cross-connection locking. Also confirm `ai_budget` is reachable by
+   `service_role` and returns nothing without it.
