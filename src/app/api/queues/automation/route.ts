@@ -1,3 +1,5 @@
+import "server-only";
+
 import { handleCallback } from "@vercel/queue";
 import type { ScheduleQueueMessage } from "@vercel/schedules";
 
