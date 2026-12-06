@@ -18,9 +18,9 @@ Rule for every stage: build only that stage, meet its **done when** list, run th
 | `AGENTS.md` | ✅ |
 | Application code | ✅ Stages 1–3 + the Telegram delivery surface + the earning module (Stage 6A) + the private settings dashboard and owner scheduler (Stage 6B); career, news, Lok Sewa and the read-only digest dashboard are not built |
 | `package.json` / dependencies | ✅ baseline + `@supabase/supabase-js`; `@electric-sql/pglite` (dev, migration tests) |
-| Supabase project, migrations | 🟡 migrations written and tested locally; ⛔ never applied to a hosted project |
+| Supabase project, migrations | 🟡 migrations written and tested locally; ⛔ not yet applied to the shared hosted project — verify hosted migration status first |
 | Telegram bot / webhook | 🟡 implemented and unit-tested (`src/core/telegram`, `/api/telegram/webhook`, `/api/cron/deliver`); no live bot registered, no webhook set, nothing deployed |
-| Settings dashboard | 🟡 `/login` + `/dashboard` and `PATCH /api/dashboard/settings` implemented and unit-tested against the database port double; no Supabase project, so nothing has been saved to a real database |
+| Settings dashboard | 🟡 `/login` + `/dashboard` and `PATCH /api/dashboard/settings` implemented and unit-tested against the database port double; not yet saved to the shared hosted database |
 | Deployment | ⛔ none |
 
 ---
@@ -72,8 +72,8 @@ Deliverables
 - `scripts/check-db.ts` — prints table counts and constraint presence.
 
 Done when
-- Migrations apply cleanly to a **local or disposable** Postgres/Supabase instance, in order, twice
-  (idempotency).
+- Migrations apply cleanly to a **local** Postgres instance (PGlite) or to the shared Supabase project,
+  in order, twice (idempotency).
 - Repository smoke checks insert + upsert the same item twice and produce one row.
 - `runs` and `deliveries` unique keys reject duplicates (proven by a failing second insert, caught).
 
@@ -81,8 +81,8 @@ Status: **done locally.** Migrations were executed twice against an in-process P
 `src/core/db/migrations.test.ts`; constraints, uniqueness and the delivery lease were proven there.
 `scripts/seed-sources.ts` is deferred to Stage 4, where the real RSS source list is defined.
 
-Still open: applying the migrations to a hosted Supabase project (needs **Q1** — project/region and the
-service-role key in the environment). Nothing has been applied anywhere yet.
+Still open: applying the migrations to the shared hosted Supabase project (needs **Q1** — project/region and
+the service-role key in the environment; no new project is to be created). Nothing has been applied anywhere yet.
 
 ---
 
@@ -225,7 +225,7 @@ Delivered
   login throttling, and the new SQL constraints.
 
 Open
-- Nothing has been saved to a hosted database (no Supabase project yet), and no external scheduler
+- Nothing has been saved to the shared hosted database yet, and no external scheduler
   has been configured. Production setup for custom/multiple times is documented in `README.md`
   ("Production scheduling"); Vercel Hobby alone cannot do it.
 
@@ -305,7 +305,7 @@ Done when
 
 | # | Blocker | Affects | Resolution needed |
 |---|---|---|---|
-| B1 | No Supabase project or credentials in this workspace | Stage 2+ | Owner creates/selects a project; keys go to Vercel env / local `.env`, **never** into chat or git |
+| B1 | Shared Supabase project credentials not yet configured in this workspace | Stage 2+ | Use the existing shared project (do not create another); keys go to Vercel env / local `.env`, **never** into chat or git |
 | B2 | No Telegram bot token; no public URL for a webhook | Stage 7 | Owner creates the bot with @BotFather; webhook is registered only after a deploy exists |
 | B3 | Vercel Hobby cron is once/day, ±59 min, no retry | Stages 4–7 | Accept daily cadence; custom or twice-daily delivery (Stage 6B) needs Vercel Pro or an external scheduler calling `/api/cron/deliver` — documented in `README.md` |
 | B4 | Nepali sources: many lack RSS, some restrict scraping | Stage 4, 6 | Source-by-source review; feeds first; `manual` kind where unreliable |

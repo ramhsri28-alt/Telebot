@@ -33,4 +33,4 @@ Plain SQL in `supabase/migrations/`, forward-only, idempotent, applied in filena
 encode the idempotency guarantees — do not "loosen" a unique key to fix a bug; fix the write path.
 
 `migrations.test.ts` executes the real SQL against PGlite (WASM Postgres), twice, and asserts the
-constraints. It needs no Supabase project and never touches a hosted database.
+constraints. It needs no hosted Supabase project or credentials and never touches a hosted database.

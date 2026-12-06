@@ -51,8 +51,11 @@ hosted database, no AI provider has been called, nothing has been deployed.
 - **Failing closed is the point.** With `db` configured, an unreachable ledger means no AI call at all
   (`ai_budget_unavailable`). That is a fallback, not an error: the digest is still produced. `db: null`
   is the only "no ledger, no cap" mode and exists for tests and dev.
-- **The counter may lead the ledger by one attempt.** The slot is taken before the `ai_usage` insert, so
-  a failed insert never frees a slot. Over-counting a crash is intentional; under-counting is not.
+- **The reservation is transactional.** `reserve_ai_attempt()` increments the `ai_budget` counter and
+  writes the `ai_usage` row in the same database transaction, so a failed ledger insert rolls back the
+  counter increment; the counter and ledger do not drift on a failed insert. An attempt that is actually
+  reserved (and any crash after the call returns) is counted, which is intended; under-counting does not
+  happen.
 - **`ai_budget` rows are one per day** and are not pruned by `prune_operations` (they are tiny and are the
   cost record for the day). If that ever matters, add pruning in a later stage rather than here.
 - **Escaping is defence in depth, not the only defence.** The response schema still has no field for a

@@ -3,7 +3,11 @@
 Status: **15 ordered migrations written** (Stages 2–3, 6A/6B, 8.1, 8.5 and the 8.5 review). They have
 been executed twice against an in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including
 the grant checks, the settings/slot constraints, the news tables and a concurrent burst against the AI
-budget reservation. They have **not** been applied to any hosted Supabase project.
+budget reservation. They have **not** yet been applied to the shared hosted Supabase project; verify the
+hosted migration status against that project before applying anything.
+
+This repository uses **one shared Supabase project** for `main` and every feature branch. Do not create
+another Supabase project for testing or for an individual branch.
 
 ## Files
 
@@ -46,6 +50,21 @@ budget reservation. They have **not** been applied to any hosted Supabase projec
   `node --env-file=.env.local scripts/verify-supabase.mjs`. Never prints secrets
   and never writes data.
 
+## Supabase project and migration policy
+
+- **One shared project.** A single existing Supabase project is shared by `main` and every feature
+  branch. Do not create another Supabase project for testing or for an individual branch.
+- **One canonical history.** Keep a single, ordered migration history in `supabase/migrations/`.
+  Feature branches may add reviewed, additive, backward-compatible migration files.
+- **No independent applies.** Do not apply migrations from a feature branch to the hosted database on
+  your own. Apply each migration exactly once to the shared project, after review and merge/approval.
+- **Preview databases.** A preview deployment may use the shared database only when its required
+  migrations have already been applied.
+- **Production-only execution.** Scheduled cron jobs and Telegram delivery run only from the production
+  deployment, to prevent duplicate execution.
+- **Check first.** Before applying anything, verify the hosted migration status against the existing
+  project; do not assume the hosted schema matches this repository.
+
 ## Still needs hosted Postgres verification
 
 The local PGlite run proves the SQL, constraints, indexes and grant statements, but **not** Supabase's
@@ -67,8 +86,9 @@ environment. Before trusting the hosted schema, verify on the real project:
 5. **Statement timeout / pooler behaviour.** `prune_operations` and the delivery lease sweep are
    unbounded deletes by design but small in practice; confirm they finish inside the project's statement
    timeout through the pooler.
-6. **Migration ordering via the Supabase CLI.** Apply the files to a disposable branch project in
-   filename order and confirm a second `db push` is a no-op (local idempotency is already tested).
+6. **Migration ordering via the Supabase CLI.** Link the CLI to the existing shared project (never a new
+   or branch-specific project), apply the files in filename order, and confirm a second `db push` is a
+   no-op (local idempotency is already tested).
 7. **AI budget reservation.** `public.reserve_ai_attempt(timestamptz, timestamptz, integer, text, text,
    text, text, integer, text)` must be callable with the service-role key and must not be exposed to
    `anon`/`authenticated`. Run two invocations concurrently (two SQL sessions) with a limit of 1 against a

@@ -6,7 +6,7 @@ schedule, with zero manual searching.
 
 | | |
 |---|---|
-| **Status** | 🟡 Stages 1–3 (foundation, database layer, shared kernel), the **Telegram delivery surface**, the **earning-opportunity module (Stage 6A)** and the **private settings dashboard (Stage 6B)** are implemented and unit-tested. Not live-verified and not deployed: no source has been fetched against a hosted database, no bot is registered and no Supabase project exists yet. |
+| **Status** | 🟡 Stages 1–3 (foundation, database layer, shared kernel), the **Telegram delivery surface**, the **earning-opportunity module (Stage 6A)** and the **private settings dashboard (Stage 6B)** are implemented and unit-tested. Not live-verified and not deployed: no source has been fetched against the hosted database, no bot is registered, and migrations have not yet been applied to the shared Supabase project. |
 | **Stack** | Next.js (App Router) + TypeScript · Vercel Cron · Supabase PostgreSQL · Telegram Bot API |
 | **AI** | Provider-independent gateway; optional LLM, **functional non-AI fallback required** |
 | **Deployment** | Not deployed. Nothing is published. |
@@ -113,19 +113,21 @@ disagree, the saved setting wins and the route says why it did not send.
 
 ## Supabase setup (first time, beginner)
 
-Nothing in this repository talks to a hosted database yet. Follow these steps
-once, in order, to get a real Supabase project wired up. None of them deploys
-anything or touches production data beyond creating the schema in your own
-project.
+This repository uses **one shared Supabase project** for `main` and every feature branch. Do not
+create another project for testing or for a branch; obtain the existing project's URL and
+service-role key from the project owner instead.
 
-1. **Create a Supabase account.** Go to https://supabase.com and sign up.
-2. **Create a new project.** Note the database password you choose (you will not
-   need it in the app, but keep it safe). Wait for provisioning to finish.
-3. **Find the project URL and service-role key.** In the project dashboard:
+Nothing here has been applied to that project yet. Follow these steps, in order, to wire the
+existing project up locally. None of them deploys anything or touches production data beyond
+creating the schema in the shared project.
+
+1. **Use the existing shared project.** Do not create a new Supabase project. Get the project ref,
+   URL and service-role key from the project owner.
+2. **Find the project URL and service-role key.** In the project dashboard:
    **Project Settings → API**. Copy the **Project URL** and the **`service_role`
    secret key** (not the `anon` key). Never share the service-role key or commit
    it.
-4. **Configure local environment variables.** Copy `.env.example` to
+3. **Configure local environment variables.** Copy `.env.example` to
    `.env.local` and fill in:
 
    ```bash
@@ -136,9 +138,10 @@ project.
    Also set `CRON_SECRET`, `TELEGRAM_*`, `DASHBOARD_PASSWORD` and
    `DASHBOARD_SESSION_SECRET` if you want those capabilities. Leave `AI_*` as-is
    unless you have a provider.
-5. **Apply all migrations in the correct order.** They live in
-   `supabase/migrations/` and are applied in filename order. Easiest: use the
-   Supabase CLI against your project:
+4. **Apply all migrations in the correct order.** They live in
+   `supabase/migrations/` and are applied in filename order. Link the CLI to the
+   existing shared project (never a new or branch-specific one) and check the
+   hosted migration status first. Easiest: use the Supabase CLI against your project:
 
    ```bash
    # one-time: install the CLI (https://supabase.com/docs/guides/cli)
@@ -150,7 +153,7 @@ project.
    Or paste each file from `supabase/migrations/` (in filename order) into the
    Supabase SQL Editor and run them. Re-running is safe: every migration is
    idempotent.
-6. **Verify the required objects exist.** Run the read-only SQL in
+5. **Verify the required objects exist.** Run the read-only SQL in
    `supabase/verify.sql` in the SQL Editor, and/or the Node check:
 
    ```bash
@@ -159,7 +162,7 @@ project.
 
    Both only read; neither modifies or deletes data. The script never prints
    secret values.
-7. **Configure the same variables in Vercel later** (when you deploy): add
+6. **Configure the same variables in Vercel later** (when you deploy): add
    `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `TELEGRAM_*`,
    `DASHBOARD_PASSWORD`, `DASHBOARD_SESSION_SECRET` (and optionally `AI_*`) under
    Project Settings → Environment Variables. No value may be prefixed

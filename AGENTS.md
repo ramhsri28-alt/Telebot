@@ -13,9 +13,11 @@ Read this file completely before writing code. Then read
 > `/api/cron/earning` route — and the **private settings dashboard (Stage 6B)**: `/login` + `/dashboard`,
 > `PATCH /api/dashboard/settings`, the single-row `owner_settings` table, and a Nepal-time delivery
 > scheduler (`core/scheduling/delivery-plan.ts`) that `/api/cron/{earning,deliver}` obey. No bot is
-> registered, nothing is deployed, no Supabase project exists, and no source has been fetched against a
-> hosted database, so everything is **tested but not live-verified**. Migrations have **not** been applied
-> to any hosted database. The career, news and Lok Sewa modules and the read-only digest dashboard are
+> registered, nothing is deployed, and no source has been fetched against the hosted database, so
+> everything is **tested but not live-verified**. One shared Supabase project is used by `main` and every
+> feature branch; migrations have **not** yet been applied to it. Verify the hosted migration status
+> against that project before applying anything. The career, news and Lok Sewa modules and the read-only
+> digest dashboard are
 > **not** implemented. Do not build a module ahead of its approved stage.
 >
 > Owner settings supersede the environment: `OWNER_AGE` / `OWNER_COUNTRY` are first-run fallbacks only,

@@ -252,7 +252,7 @@ progress; delivery and run logs pruned after 90 days **[ASSUMPTION]**.
 
 | # | Question | Blocks |
 |---|---|---|
-| Q1 | Which Supabase project/region, and is a new project to be created? | Stage 2 (schema apply) |
+| Q1 | Which existing Supabase project/region is to be used? (No new project is to be created.) | Stage 2 (schema apply) |
 | Q2 | ~~Which LLM provider/model?~~ **Not a blocker and not to be asked of the owner.** Decided: AI stays optional and provider-independent; `AI_ENABLED=false` is a supported production mode. A provider is configured later through env vars only, and any provider must pass the gateway contract without code changes. | — |
 | Q3 | Telegram bot: create a new bot with @BotFather, or reuse one? | Stage 7 (webhook) |
 | Q4 | Should the daily push be one combined message or four separate ones? | Stage 7 (delivery shape) |

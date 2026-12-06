@@ -75,9 +75,10 @@ change to a module.
 
 - The cap counts **attempts**, not successes, over an explicit Nepal-day window (`nepalDayWindow`).
 - The cap is **reserved atomically**, never checked and then written. `reserve_ai_attempt()` increments a
-  per-window `ai_budget` counter (`on conflict do update … where used < limit`) and then writes the
-  `ai_usage` row (`ok: false`), so two concurrent invocations cannot both take the last slot and a crash
-  still consumes budget.
+  per-window `ai_budget` counter (`on conflict do update … where used < limit`) and writes the `ai_usage`
+  row (`ok: false`) in the same database transaction, so two concurrent invocations cannot both take the
+  last slot and a failed ledger insert rolls back the counter increment. An attempt that is actually
+  reserved (including a crash after the call returns) still consumes budget.
 - **Fail closed.** If the ledger cannot answer, no provider call is made and the caller gets
   `ai_budget_unavailable`. A broken counter must never turn a configured cap into an unlimited one.
   `db: null` (tests, dev) is the only mode without a ledger or cap.
