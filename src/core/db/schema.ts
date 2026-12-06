@@ -335,6 +335,18 @@ export const newsDetailRowSchema = z.object({
   source_url: z.string(),
   published_at: nullableIso,
   loksewa_relevance: z.string().nullable().default(null),
+  // Optional AI output. Always in its own column with provenance, so the source
+  // columns above are never overwritten by a model.
+  headline_en_ai: z.string().nullable().default(null),
+  headline_ne_ai: z.string().nullable().default(null),
+  summary_en_ai: z.string().nullable().default(null),
+  summary_ne_ai: z.string().nullable().default(null),
+  category_ai: newsCategorySchema.nullable().default(null),
+  loksewa_relevance_ai: z.string().nullable().default(null),
+  ai_enriched: z.boolean().default(false),
+  ai_provider: z.string().nullable().default(null),
+  ai_model: z.string().nullable().default(null),
+  ai_prompt_version: z.string().nullable().default(null),
   created_at: iso,
   updated_at: iso,
 });

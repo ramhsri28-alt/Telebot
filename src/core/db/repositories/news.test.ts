@@ -165,6 +165,62 @@ describe("newsRepo.upsertDetails", () => {
   });
 });
 
+describe("newsRepo.upsertDetails — optional AI output", () => {
+  const aiDetail: NewsDetailWrite = {
+    ...detailA,
+    headlineNeAi: "नेपालको बजेट संसदबाट पारित भयो",
+    summaryEnAi: "Parliament passed the budget on Friday.",
+    categoryAi: "nepal",
+    aiEnriched: true,
+    aiProvider: "openai-compatible",
+    aiModel: "some-model",
+    aiPromptVersion: "news-enrich.v1",
+  };
+
+  it("keeps the source text and stores AI text in its own columns", async () => {
+    const db = setup();
+    const result = await newsRepo.upsertDetails(db.client, [aiDetail]);
+    expect(result.ok).toBe(true);
+
+    const row = db.rows("news_details")[0];
+    expect(row?.headline_ne).toBe(detailA.headlineNe);
+    expect(row?.summary_en).toBe(detailA.summaryEn);
+    expect(row?.headline_ne_ai).toBe("नेपालको बजेट संसदबाट पारित भयो");
+    expect(row?.summary_en_ai).toBe("Parliament passed the budget on Friday.");
+    expect(row?.category_ai).toBe("nepal");
+    expect(row?.ai_enriched).toBe(true);
+    expect(row?.ai_provider).toBe("openai-compatible");
+    expect(row?.ai_model).toBe("some-model");
+    expect(row?.ai_prompt_version).toBe("news-enrich.v1");
+  });
+
+  it("writes ai_enriched=false and null AI columns when there is no overlay", async () => {
+    const db = setup();
+    await newsRepo.upsertDetails(db.client, [detailA]);
+
+    const row = db.rows("news_details")[0];
+    expect(row?.ai_enriched).toBe(false);
+    expect(row?.headline_ne_ai).toBeNull();
+    expect(row?.ai_provider).toBeNull();
+  });
+
+  it("rejects AI output without provenance and an unknown AI category", async () => {
+    const db = setup();
+
+    const noProvenance = await newsRepo.upsertDetails(db.client, [
+      { ...aiDetail, aiProvider: null, aiModel: null },
+    ]);
+    expect(noProvenance.ok).toBe(false);
+
+    const badCategory = await newsRepo.upsertDetails(db.client, [
+      { ...aiDetail, categoryAi: "sports" as unknown as NewsDetailWrite["categoryAi"] },
+    ]);
+    expect(badCategory.ok).toBe(false);
+
+    expect(db.rows("news_details")).toHaveLength(0);
+  });
+});
+
 describe("newsRepo.findDetailsByIds", () => {
   it("returns only the requested detail rows", async () => {
     const db = setup();

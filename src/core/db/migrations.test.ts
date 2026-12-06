@@ -201,6 +201,63 @@ describe("migrations", () => {
     expect(afterDelete.rows[0]?.count).toBe(0);
   });
 
+  it("adds optional, provenance-labelled AI columns to news_details", async () => {
+    const itemId = await insertItem("3".repeat(64), "Nepal budget passes parliament again");
+
+    await db.query(
+      `insert into public.news_details (item_id, category, headline_en, source_url)
+       values ($1, 'nepal', 'Nepal budget passes parliament again', 'https://example.com/news/ai-1')`,
+      [itemId],
+    );
+
+    // Without AI the columns stay null and `ai_enriched` is false by default.
+    const initial = await db.query<{
+      ai_enriched: boolean;
+      headline_ne_ai: string | null;
+      category_ai: string | null;
+    }>(
+      `select ai_enriched, headline_ne_ai, category_ai
+         from public.news_details where item_id = $1`,
+      [itemId],
+    );
+    expect(initial.rows[0]?.ai_enriched).toBe(false);
+    expect(initial.rows[0]?.headline_ne_ai).toBeNull();
+    expect(initial.rows[0]?.category_ai).toBeNull();
+
+    // AI output lives beside the source text, never instead of it.
+    await db.query(
+      `update public.news_details
+          set headline_ne_ai = 'नेपालको बजेट संसदबाट पारित',
+              category_ai = 'nepal',
+              ai_enriched = true,
+              ai_provider = 'openai-compatible',
+              ai_model = 'some-model',
+              ai_prompt_version = 'news-enrich.v1'
+        where item_id = $1`,
+      [itemId],
+    );
+
+    const stored = await db.query<{ headline_en: string; headline_ne: string | null }>(
+      `select headline_en, headline_ne from public.news_details where item_id = $1`,
+      [itemId],
+    );
+    expect(stored.rows[0]?.headline_en).toBe("Nepal budget passes parliament again");
+    expect(stored.rows[0]?.headline_ne).toBeNull();
+
+    // Provenance is mandatory once a row claims AI enrichment.
+    await expect(
+      db.query(
+        `update public.news_details set ai_provider = null, ai_model = null where item_id = $1`,
+        [itemId],
+      ),
+    ).rejects.toThrow();
+
+    // The AI category obeys the same allow-list as the deterministic one.
+    await expect(
+      db.query(`update public.news_details set category_ai = 'sports' where item_id = $1`, [itemId]),
+    ).rejects.toThrow();
+  });
+
   it("keeps item identity global while allowing two module memberships", async () => {
     const itemId = await insertItem(HASH_A, "Paid internship with stipend");
 

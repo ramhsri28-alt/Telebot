@@ -196,6 +196,16 @@ export function createFakeQueryClient(
           publisher: null,
           published_at: null,
           loksewa_relevance: null,
+          headline_en_ai: null,
+          headline_ne_ai: null,
+          summary_en_ai: null,
+          summary_ne_ai: null,
+          category_ai: null,
+          loksewa_relevance_ai: null,
+          ai_enriched: false,
+          ai_provider: null,
+          ai_model: null,
+          ai_prompt_version: null,
         };
       case "news_clusters":
         return { first_seen_at: createdAt, item_count: 0, lead_item_id: null };

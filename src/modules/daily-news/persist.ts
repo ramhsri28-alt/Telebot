@@ -12,6 +12,7 @@ import { err, ok, type Result } from "@/shared/types/result";
 import { isValidDayKey, nepalDate } from "@/shared/utils/nepal-time";
 import { normalizeTitle } from "@/shared/utils/text";
 
+import type { AiNewsOverlay } from "./ai";
 import { NEWS_MODULE, newsLanguageSchema } from "./contract";
 import type { EnrichedNewsRecord, NewsClusterDraft } from "./enrich";
 
@@ -36,6 +37,12 @@ import type { EnrichedNewsRecord, NewsClusterDraft } from "./enrich";
  *     never promoted to a publication date;
  *   - a headline is stored in the slot of the language it was written in. The
  *     other slot stays `null`, because no translation exists.
+ *   - optional AI output arrives as an overlay keyed by `itemKey` and is written
+ *     only to the `*_ai` columns with its provider, model and prompt version. The
+ *     source columns are written from the enriched record alone, so a model can
+ *     never alter what the outlet published. A re-run without AI clears the
+ *     overlay columns, which keeps `ai_enriched` an honest statement about the
+ *     current run rather than a stale claim.
  *
  * Failure policy: the item write is the anchor, so an item lookup or upsert
  * failure aborts the run (`ok: false`) — the caller retries the whole stage, and
@@ -141,6 +148,8 @@ export type PersistNewsInput = {
   runKey?: string | null;
   /** Resolved `sources.id` per source key, when the caller has it. */
   sourceIdByKey?: ReadonlyMap<string, string>;
+  /** Optional AI overlays by `itemKey` (`url_hash`). Absent ⇒ no AI output. */
+  aiOverlays?: ReadonlyMap<string, AiNewsOverlay>;
 };
 
 export type NewsPersistOutcome = {
@@ -181,6 +190,18 @@ type ClusterSnapshot = {
   itemCount: number;
   publishers: string[];
   itemIds: string[];
+  /** Present only when the lead item has a usable AI overlay. */
+  ai: {
+    headlineEn: string | null;
+    headlineNe: string | null;
+    summaryEn: string | null;
+    summaryNe: string | null;
+    category: NewsPersistCluster["category"] | null;
+    loksewaRelevance: string | null;
+    provider: string;
+    model: string;
+    promptVersion: string;
+  } | null;
 };
 
 function fromDb<T>(result: DbResult<T>, code: string): Result<T> {
@@ -326,6 +347,8 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
       continue;
     }
 
+    const overlay = input.aiOverlays?.get(record.urlHash) ?? null;
+
     detailWrites.push({
       itemId,
       category: record.category,
@@ -337,6 +360,16 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
       sourceUrl: record.sourceUrl,
       publishedAt: isoOrNull(record.publishedAt),
       loksewaRelevance: record.loksewaRelevance,
+      headlineEnAi: overlay?.headlineEn ?? null,
+      headlineNeAi: overlay?.headlineNe ?? null,
+      summaryEnAi: overlay?.summaryEn ?? null,
+      summaryNeAi: overlay?.summaryNe ?? null,
+      categoryAi: overlay?.category ?? null,
+      loksewaRelevanceAi: overlay?.loksewaRelevance ?? null,
+      aiEnriched: overlay !== null,
+      aiProvider: overlay?.provider ?? null,
+      aiModel: overlay?.model ?? null,
+      aiPromptVersion: overlay?.promptVersion ?? null,
     });
 
     membershipWrites.push({
@@ -426,6 +459,21 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
       itemIds: cluster.itemKeys
         .map((key) => idByUrlHash.get(key))
         .filter((id): id is string => typeof id === "string"),
+      ai: (() => {
+        const overlay = lead ? (input.aiOverlays?.get(lead.urlHash) ?? null) : null;
+        if (!overlay) return null;
+        return {
+          headlineEn: overlay.headlineEn,
+          headlineNe: overlay.headlineNe,
+          summaryEn: overlay.summaryEn,
+          summaryNe: overlay.summaryNe,
+          category: overlay.category,
+          loksewaRelevance: overlay.loksewaRelevance,
+          provider: overlay.provider,
+          model: overlay.model,
+          promptVersion: overlay.promptVersion,
+        };
+      })(),
     };
   });
 
@@ -446,6 +494,13 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
         partial: outcome.failedStages.length > 0,
       },
       clusters: snapshots,
+      ai: {
+        overlays: snapshots.filter((snapshot) => snapshot.ai !== null).length,
+        // Provenance label only: which task format produced the text. The
+        // provider and model live per cluster, so a mixed-provider day stays
+        // traceable.
+        promptVersion: snapshots.find((snapshot) => snapshot.ai !== null)?.ai?.promptVersion ?? null,
+      },
     },
     itemIds: briefItemIds,
   });

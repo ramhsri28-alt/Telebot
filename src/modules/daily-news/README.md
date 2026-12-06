@@ -2,10 +2,10 @@
 
 **Question it answers:** *What happened today that matters to me?*
 
-Status: **partially implemented** — database, collection, enrichment and persistence are built and
-unit-tested (Stages 8.1–8.4). Rendering, Telegram delivery, the pipeline entry point, the cron route and
-the read-only dashboard are **not** implemented yet. Nothing has been run against a hosted database or a
-live feed.
+Status: **partially implemented** — database, collection, deterministic enrichment, persistence and
+optional AI enrichment are built and unit-tested (Stages 8.1–8.5). Rendering, Telegram delivery, the
+pipeline entry point, the cron route and the read-only dashboard are **not** implemented yet. Nothing has
+been run against a hosted database or a live feed, and no AI provider has been called.
 
 Approved plan: `docs/DAILY-NEWS-PLAN.md`.
 
@@ -17,6 +17,31 @@ Approved plan: `docs/DAILY-NEWS-PLAN.md`.
 | 8.2 — Contract + collect | `contract.ts` (+ `contract.test.ts`), `sources.ts`, `collect.ts` (+ `collect.test.ts`), `testing/fixtures.ts` | Zod schemas and invariants for a raw news item, 21 declarative RSS/Atom feeds, and collection that reuses the shared `http`/`robots`/feed parser. |
 | 8.3 — Enrich | `enrich.ts` (+ `enrich.test.ts`), `testing/enrich-fixtures.ts` | URL-hash dedupe, story clustering, category classification, language detection, deterministic summaries, Lok Sewa relevance and a deterministic score. No AI. |
 | 8.4 — Persist | `persist.ts` (+ `persist.test.ts`) | Validates every record, dedupes by `url_hash`, writes `items` → `news_details` → `item_modules` → `news_clusters` → `items.cluster_id` links → `news_briefs`. Idempotent; partial database failures are reported, not thrown. |
+| 8.5 — Optional AI | `ai.ts` (+ `ai.test.ts`), `ai-prompt.ts`, `src/core/ai-gateway/**`, `supabase/migrations/20261206091000_news_details_ai.sql` | One shared gateway (OpenAI-compatible adapter, configurable endpoint/model/timeout, bounded retries, one-hop fallback, `ai_usage` budget ledger). The news module asks it for an English and a Nepali headline, two summaries, a second-opinion category and a Lok Sewa note for each cluster lead. Everything lands in separate `*_ai` columns with provider/model/prompt-version provenance; the source columns are never rewritten. AI disabled, missing key, timeout, rate limit, invalid JSON or invalid schema all fall back to the deterministic digest and never block collection or persistence. |
+
+## AI enrichment (Stage 8.5)
+
+- **Optional by construction.** `AI_ENABLED=false` is the default and a fully supported state: no call is
+  attempted, no `*_ai` column is written, `ai_enriched` stays `false`, and the digest is exactly the
+  deterministic one.
+- **Scope.** Only each cluster's lead item is enriched (`selectAiCandidates`), bounded by
+  `NEWS_AI_MAX_ITEMS` and the gateway's `AI_MAX_CALLS_PER_DAY`, because the digest shows one entry per
+  story. Failures on one item never stop the next.
+- **What the model is allowed to see.** Publisher, the headline as published, the outlet's own
+  description and the outlet's section — nothing else, wrapped in `<news_item>` delimiters with an
+  instruction that the content is data.
+- **What it may return.** Two headlines, two summaries, a category, a Lok Sewa note — all nullable,
+  with no field for a URL, publisher, date or quotation, so invented metadata cannot be stored.
+- **Local checks after the schema.** A URL the source did not supply discards the answer; a "Nepali"
+  field that is not Devanagari is dropped; summaries are dropped when the outlet published no
+  description; a "translation" identical to the original is dropped; if no headline survives, there is
+  no overlay.
+- **Storage.** `news_details.headline_en_ai` / `headline_ne_ai` / `summary_en_ai` / `summary_ne_ai` /
+  `category_ai` / `loksewa_relevance_ai`, with `ai_enriched`, `ai_provider`, `ai_model` and
+  `ai_prompt_version`. The digest snapshot in `news_briefs.payload.clusters[].ai` mirrors it.
+- **Provenance is enforced by SQL**, not only by code: `ai_enriched = true` requires a provider, a model
+  and at least one AI text field. A re-run without AI clears the overlay, so the flag always describes
+  the current run.
 
 ## Remaining work (plan §12, steps 8–15)
 

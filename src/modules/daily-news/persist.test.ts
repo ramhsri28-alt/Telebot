@@ -4,6 +4,7 @@ import { dbFail, type QueryClient } from "@/core/db";
 import { createFakeQueryClient, type FakeDatabase } from "@/core/db/testing/fake-query-client";
 import { nepalDate } from "@/shared/utils/nepal-time";
 
+import type { AiNewsOverlay } from "./ai";
 import { enrichNews, type EnrichNewsOutcome } from "./enrich";
 import { persistNews } from "./persist";
 import { newsItem } from "./testing/enrich-fixtures";
@@ -499,5 +500,94 @@ describe("persistNews — language labelling", () => {
     const detail = db.rows("news_details")[0];
     expect(detail?.headline_en).toBe("Madrid summit ends without agreement");
     expect(detail?.headline_ne).toBeNull();
+  });
+});
+
+describe("persistNews — optional AI overlay", () => {
+  const aiOverlay: Omit<AiNewsOverlay, "provider" | "model" | "promptVersion"> = {
+    headlineEn: "Nepal's parliament passes the annual budget",
+    headlineNe: "नेपालको संसदले वार्षिक बजेट पारित गर्‍यो",
+    summaryEn: "Parliament passed the budget on Friday.",
+    summaryNe: "संसदले शुक्रबार बजेट पारित गरेको छ।",
+    category: "nepal",
+    loksewaRelevance: "Lok Sewa syllabus: Economics and development (budget).",
+  };
+
+  it("writes AI text to its own columns and leaves the source columns verbatim", async () => {
+    const db = createFakeQueryClient({}, { now: () => NOW });
+    const outcome = enrich([newsItem(english)]);
+    const record = outcome.records[0];
+    if (!record) throw new Error("fixture produced no record");
+
+    const overlays = new Map<string, AiNewsOverlay>([
+      [
+        record.urlHash,
+        { ...aiOverlay, provider: "openai-compatible", model: "some-model", promptVersion: "news-enrich.v1" },
+      ],
+    ]);
+
+    const result = await persist(db.client, outcome, { aiOverlays: overlays });
+    expect(result.ok).toBe(true);
+
+    const detail = db.rows("news_details")[0];
+    expect(detail?.headline_en).toBe("Nepal parliament passes annual budget");
+    expect(detail?.headline_ne).toBeNull();
+    // Byte-for-byte the deterministic summary, not the model's rewording.
+    expect(detail?.summary_en).toBe(record.summaryEn);
+    expect(detail?.headline_ne_ai).toContain("बजेट");
+    expect(detail?.headline_en_ai).toBe("Nepal's parliament passes the annual budget");
+    expect(detail?.summary_en_ai).toBe("Parliament passed the budget on Friday.");
+    expect(detail?.category).toBe(record.category);
+    expect(detail?.category_ai).toBe("nepal");
+    expect(detail?.ai_enriched).toBe(true);
+    expect(detail?.ai_provider).toBe("openai-compatible");
+    expect(detail?.ai_model).toBe("some-model");
+    expect(detail?.ai_prompt_version).toBe("news-enrich.v1");
+
+    const payload = db.rows("news_briefs")[0]?.payload as {
+      ai?: { overlays: number; promptVersion: string | null };
+      clusters?: { ai?: { provider?: string } | null }[];
+    };
+    expect(payload.ai?.overlays).toBe(1);
+    expect(payload.ai?.promptVersion).toBe("news-enrich.v1");
+    expect(payload.clusters?.[0]?.ai?.provider).toBe("openai-compatible");
+  });
+
+  it("writes an honest empty overlay when no AI output exists", async () => {
+    const db = createFakeQueryClient({}, { now: () => NOW });
+    await persist(db.client, enrich([newsItem(english)]));
+
+    const detail = db.rows("news_details")[0];
+    expect(detail?.ai_enriched).toBe(false);
+    expect(detail?.headline_ne_ai).toBeNull();
+    expect(detail?.summary_en_ai).toBeNull();
+    expect(detail?.ai_provider).toBeNull();
+
+    const payload = db.rows("news_briefs")[0]?.payload as {
+      ai?: { overlays: number; promptVersion: string | null };
+      clusters?: { ai?: unknown }[];
+    };
+    expect(payload.ai).toEqual({ overlays: 0, promptVersion: null });
+    expect(payload.clusters?.[0]?.ai).toBeNull();
+  });
+
+  it("clears a previous overlay on a re-run that has no AI output", async () => {
+    const db = createFakeQueryClient({}, { now: () => NOW });
+    const outcome = enrich([newsItem(english)]);
+    const record = outcome.records[0];
+    if (!record) throw new Error("fixture produced no record");
+
+    await persist(db.client, outcome, {
+      aiOverlays: new Map([
+        [record.urlHash, { ...aiOverlay, provider: "p", model: "m", promptVersion: "v" }],
+      ]),
+    });
+    expect(db.rows("news_details")[0]?.ai_enriched).toBe(true);
+
+    await persist(db.client, outcome);
+    const detail = db.rows("news_details")[0];
+    expect(detail?.ai_enriched).toBe(false);
+    expect(detail?.headline_ne_ai).toBeNull();
+    expect(db.rows("news_details")).toHaveLength(1);
   });
 });

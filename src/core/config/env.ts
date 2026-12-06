@@ -94,6 +94,16 @@ const envSchema = z.object({
     emptyToUndefined,
     z.coerce.number().int().min(0).max(1_000).default(50),
   ),
+  // Retries per provider on a recoverable failure (429, 5xx, timeout).
+  AI_MAX_RETRIES: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(0).max(3).default(1),
+  ),
+  // Optional single-hop fallback: a second OpenAI-compatible endpoint, tried
+  // once the primary has failed recoverably. Absent ⇒ no second hop.
+  AI_FALLBACK_BASE_URL: optionalUrl,
+  AI_FALLBACK_API_KEY: optionalString(8),
+  AI_FALLBACK_MODEL: optionalString(1),
 
   LOG_LEVEL: z.preprocess(
     emptyToUndefined,
@@ -135,6 +145,12 @@ function deriveCapabilities(config: AppConfig): { capabilities: Capabilities; wa
         `AI_ENABLED is true but the gateway is not configured (missing: ${missing.join(", ")}). Falling back to deterministic output.`,
       );
     }
+  }
+
+  if (config.AI_ENABLED && config.AI_FALLBACK_BASE_URL && !config.AI_FALLBACK_MODEL) {
+    warnings.push(
+      "AI_FALLBACK_BASE_URL is set without AI_FALLBACK_MODEL; the fallback provider is ignored.",
+    );
   }
 
   const ai =

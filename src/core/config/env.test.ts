@@ -54,6 +54,26 @@ describe("readConfig", () => {
     }
   });
 
+  it("defaults the retry count and warns about a half-configured fallback", () => {
+    const base = readConfig({});
+    expect(base.ok).toBe(true);
+    if (base.ok) expect(base.config.AI_MAX_RETRIES).toBe(1);
+
+    const half = readConfig({
+      AI_ENABLED: "true",
+      AI_PROVIDER: "openai-compatible",
+      AI_BASE_URL: "https://api.example.com/v1",
+      AI_API_KEY: "test-key-not-real",
+      AI_MODEL: "some-model",
+      AI_FALLBACK_BASE_URL: "https://backup.example.com/v1",
+    });
+    expect(half.ok).toBe(true);
+    if (half.ok) {
+      expect(half.warnings.join(" ")).toContain("AI_FALLBACK_MODEL");
+      expect(half.warnings.join(" ")).not.toContain("test-key-not-real");
+    }
+  });
+
   it("rejects invalid values with the offending variable name, not the value", () => {
     const result = readConfig({ CRON_MAX_DURATION_MS: "999999", TELEGRAM_OWNER_CHAT_ID: "abc" });
     expect(result.ok).toBe(false);
