@@ -14,9 +14,12 @@
 -- transaction — which is true through PostgREST yet cannot be proven locally, and
 -- a lock that only sometimes holds is worse than none.)
 --
--- `ai_budget` is the counter; `ai_usage` stays the audit ledger. They can drift by
--- at most one attempt, and only in the safe direction: the counter is taken
--- before the ledger row is written, so a failed write never frees a slot.
+-- `ai_budget` is the counter; `ai_usage` stays the audit ledger. Both statements run
+-- inside this single PostgreSQL function, so they execute in the same transaction:
+-- if the `ai_usage` insert fails, the transaction rolls back the `ai_budget`
+-- counter update as well. The counter and ledger therefore do not drift on a
+-- failed insert. An attempt that is actually reserved (including a crash after
+-- this function returns) remains counted, which is intended.
 --
 -- Additive and idempotent: a second run is a no-op.
 
