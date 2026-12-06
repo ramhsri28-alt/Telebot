@@ -8,6 +8,10 @@
     {
       "path": "/api/cron/deliver",
       "schedule": "45 1 * * *"
+    },
+    {
+      "path": "/api/cron/news",
+      "schedule": "30 1 * * *"
     }
   ]
 }
