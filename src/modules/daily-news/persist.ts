@@ -1,0 +1,457 @@
+import { z } from "zod";
+
+import {
+  itemModulesRepo,
+  itemsRepo,
+  newsCategorySchema,
+  newsRepo,
+  type DbResult,
+  type QueryClient,
+} from "@/core/db";
+import { err, ok, type Result } from "@/shared/types/result";
+import { isValidDayKey, nepalDate } from "@/shared/utils/nepal-time";
+import { normalizeTitle } from "@/shared/utils/text";
+
+import { NEWS_MODULE, newsLanguageSchema } from "./contract";
+import type { EnrichedNewsRecord, NewsClusterDraft } from "./enrich";
+
+/**
+ * Persist stage: natural-key upserts only.
+ *
+ *   items        unique on `url_hash`        (global identity)
+ *   news_details unique on `item_id`         (1:1 with the item)
+ *   item_modules unique on `(item_id, module)` (`module = 'news'`)
+ *   news_clusters unique on `story_key`
+ *   news_briefs  unique on `(digest_date, module)`
+ *
+ * Re-running a day therefore rewrites the same rows with the same ids: no second
+ * brief, no duplicate cluster, no duplicate membership. Nothing is deleted — a
+ * story that drops out of today's digest keeps its row so yesterday's brief still
+ * resolves.
+ *
+ * Honesty rules carried through from enrichment:
+ *   - the URL written to `items` is the one the outlet published; the canonical
+ *     form is only the identity key;
+ *   - `publishedAt` stays `null` when the feed stated no date — the fetch time is
+ *     never promoted to a publication date;
+ *   - a headline is stored in the slot of the language it was written in. The
+ *     other slot stays `null`, because no translation exists.
+ *
+ * Failure policy: the item write is the anchor, so an item lookup or upsert
+ * failure aborts the run (`ok: false`) — the caller retries the whole stage, and
+ * idempotency makes that safe. Every later table is independent; one failing
+ * write is reported in `failedStages` and the rest still persist, so a transient
+ * error on the brief does not throw away the day's stories.
+ */
+
+const HASH = /^[a-f0-9]{64}$/;
+
+const httpUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2_048)
+  .refine((value) => /^https?:\/\//i.test(value), { message: "must be an http(s) URL" });
+
+const isoInstantSchema = z
+  .string()
+  .min(1)
+  .refine((value) => Number.isFinite(Date.parse(value)), { message: "must be an ISO-8601 instant" });
+
+const headlineSchema = z.string().trim().min(1).max(500).nullable();
+const summarySchema = z.string().trim().max(400).nullable();
+
+/**
+ * Validated shape of an enriched record on its way to the database. It mirrors
+ * `EnrichedNewsRecord` but re-checks the invariants the SQL constraints enforce,
+ * so a malformed record is counted and skipped instead of failing a whole batch.
+ */
+export const newsPersistRecordSchema = z
+  .object({
+    itemKey: z.string().regex(HASH),
+    storyKey: z.string().trim().min(1).max(200),
+    urlHash: z.string().regex(HASH),
+    category: newsCategorySchema,
+    language: newsLanguageSchema,
+    headlineEn: headlineSchema,
+    headlineNe: headlineSchema,
+    summaryEn: summarySchema,
+    summaryNe: summarySchema,
+    publisher: z.string().trim().min(1).max(200),
+    sourceKey: z.string().trim().min(1).max(64),
+    sourceName: z.string().trim().min(1).max(200),
+    sourceUrl: httpUrlSchema,
+    canonicalUrl: httpUrlSchema,
+    publishedAt: isoInstantSchema.nullable(),
+    loksewaRelevance: z.string().trim().max(300).nullable(),
+    trust: z.number().int().min(0).max(100),
+    score: z.number().min(0).max(100),
+    scoreBreakdown: z.record(z.number()),
+    clusterSize: z.number().int().nonnegative(),
+    clusterSources: z.array(z.string().min(1).max(200)).max(50),
+    clusterPublishedAt: isoInstantSchema.nullable(),
+    rank: z.number().int().nonnegative(),
+    categoryHint: newsCategorySchema.nullable(),
+  })
+  .superRefine((value, ctx) => {
+    // `items.url_hash` is the identity, and enrichment defines `itemKey` as that
+    // same hash. A mismatch means the caller mixed two records up.
+    if (value.itemKey !== value.urlHash) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["itemKey"],
+        message: "itemKey must equal urlHash",
+      });
+    }
+    if (!value.headlineEn && !value.headlineNe) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["headlineEn"],
+        message: "at least one headline is required",
+      });
+    }
+  });
+
+export type NewsPersistRecord = z.output<typeof newsPersistRecordSchema>;
+
+/** Validated cluster draft: `story_key` is the natural key, so it must exist. */
+export const newsPersistClusterSchema = z.object({
+  storyKey: z.string().trim().min(1).max(200),
+  leadItemKey: z.string().regex(HASH),
+  headline: z.string().trim().min(1).max(500),
+  headlineLanguage: newsLanguageSchema,
+  category: newsCategorySchema,
+  itemKeys: z.array(z.string().regex(HASH)).min(1).max(200),
+  publishers: z.array(z.string().min(1).max(200)).max(50),
+  publishedAt: isoInstantSchema.nullable(),
+  score: z.number().min(0).max(100),
+  rank: z.number().int().nonnegative(),
+});
+
+export type NewsPersistCluster = z.output<typeof newsPersistClusterSchema>;
+
+export type PersistNewsInput = {
+  db: QueryClient;
+  records: readonly EnrichedNewsRecord[];
+  clusters?: readonly NewsClusterDraft[];
+  now: Date;
+  /** Nepal-day key; defaults to the Nepali day containing `now`. */
+  digestDate?: string;
+  /** Set `item_modules.first_seen_run` to the run that first saw the item. */
+  runKey?: string | null;
+  /** Resolved `sources.id` per source key, when the caller has it. */
+  sourceIdByKey?: ReadonlyMap<string, string>;
+};
+
+export type NewsPersistOutcome = {
+  digestDate: string;
+  created: number;
+  updated: number;
+  /** Records already present in this batch (same `url_hash`). */
+  duplicates: number;
+  /** Records rejected by validation, never written. */
+  skipped: number;
+  details: number;
+  memberships: number;
+  clusters: number;
+  /** `items.cluster_id` updates applied. */
+  linked: number;
+  /** 1 when the day's brief was written, 0 otherwise. */
+  briefs: number;
+  partial: boolean;
+  /** Stages whose write failed while the run continued. */
+  failedStages: string[];
+};
+
+type ClusterSnapshot = {
+  storyKey: string;
+  rank: number;
+  category: NewsPersistCluster["category"];
+  headline: string;
+  headlineLanguage: NewsPersistCluster["headlineLanguage"];
+  headlineEn: string | null;
+  headlineNe: string | null;
+  summaryEn: string | null;
+  summaryNe: string | null;
+  publisher: string | null;
+  sourceUrl: string | null;
+  publishedAt: string | null;
+  loksewaRelevance: string | null;
+  score: number;
+  itemCount: number;
+  publishers: string[];
+  itemIds: string[];
+};
+
+function fromDb<T>(result: DbResult<T>, code: string): Result<T> {
+  if (result.ok) return ok(result.data);
+  return err({
+    code: result.error.code ?? code,
+    message: result.error.message,
+    stage: "persist",
+    retryable: true,
+  });
+}
+
+function isoOrNull(value: string | null): string | null {
+  if (value === null) return null;
+  return Number.isFinite(Date.parse(value)) ? value : null;
+}
+
+function emptyOutcome(digestDate: string): NewsPersistOutcome {
+  return {
+    digestDate,
+    created: 0,
+    updated: 0,
+    duplicates: 0,
+    skipped: 0,
+    details: 0,
+    memberships: 0,
+    clusters: 0,
+    linked: 0,
+    briefs: 0,
+    partial: false,
+    failedStages: [],
+  };
+}
+
+function leadFor(
+  cluster: NewsPersistCluster,
+  records: readonly NewsPersistRecord[],
+): NewsPersistRecord | null {
+  const siblings = records.filter((record) => record.storyKey === cluster.storyKey);
+  return (
+    siblings.find((record) => record.itemKey === cluster.leadItemKey) ?? siblings[0] ?? null
+  );
+}
+
+/**
+ * Persist one enrichment outcome. See the module comment for the table order and
+ * the failure policy.
+ */
+export async function persistNews(input: PersistNewsInput): Promise<Result<NewsPersistOutcome>> {
+  const db = input.db;
+  const digestDate = input.digestDate ?? nepalDate(input.now);
+
+  if (!isValidDayKey(digestDate)) {
+    return err({
+      code: "invalid_digest_date",
+      message: "digest date must be a valid YYYY-MM-DD day key",
+      stage: "persist",
+    });
+  }
+
+  // 1. Validate every record. A bad one is dropped and counted; it never blocks
+  //    the rest of the batch and it is never written half-formed.
+  const outcome = emptyOutcome(digestDate);
+  const accepted: NewsPersistRecord[] = [];
+  for (const record of input.records) {
+    const parsed = newsPersistRecordSchema.safeParse(record);
+    if (!parsed.success) {
+      outcome.skipped += 1;
+      continue;
+    }
+    accepted.push(parsed.data);
+  }
+
+  // 2. Collapse repeats of the same canonical URL inside one run. The first
+  //    occurrence wins, which keeps the result independent of duplicates.
+  const byUrlHash = new Map<string, NewsPersistRecord>();
+  for (const record of accepted) {
+    if (byUrlHash.has(record.urlHash)) {
+      outcome.duplicates += 1;
+      continue;
+    }
+    byUrlHash.set(record.urlHash, record);
+  }
+  const records = [...byUrlHash.values()];
+
+  if (records.length === 0) {
+    if (input.records.length > 0) {
+      return err({
+        code: "invalid_news_records",
+        message: "no record passed validation",
+        stage: "persist",
+      });
+    }
+    return ok(outcome);
+  }
+
+  const existing = await itemsRepo.findByUrlHashes(
+    db,
+    records.map((record) => record.urlHash),
+  );
+  if (!existing.ok) return fromDb(existing, "items_lookup_failed");
+  const known = new Set(existing.data.map((row) => row.url_hash));
+
+  // 3. Global identity. `items` is shared with other modules, so only the news
+  //    columns are touched: `category` is written for a row this stage creates
+  //    and left alone on a row another module already owns.
+  const written = await itemsRepo.upsertMany(
+    db,
+    records.map((record) => {
+      const title = record.headlineEn ?? record.headlineNe ?? "";
+      const sourceId = input.sourceIdByKey?.get(record.sourceKey);
+      return {
+        url: record.sourceUrl,
+        canonicalUrl: record.canonicalUrl,
+        urlHash: record.urlHash,
+        identityKey: record.urlHash,
+        title,
+        titleNorm: normalizeTitle(title),
+        language: record.language,
+        ...(known.has(record.urlHash) ? {} : { category: record.category }),
+        ...(sourceId === undefined ? {} : { sourceId }),
+        summary: record.summaryEn ?? record.summaryNe,
+        tags: [],
+        publishedAt: record.publishedAt,
+        fetchedAt: input.now.toISOString(),
+      };
+    }),
+  );
+  if (!written.ok) return fromDb(written, "items_upsert_failed");
+
+  const idByUrlHash = new Map(written.data.map((row) => [row.url_hash, row.id]));
+  const created = records.filter((record) => !known.has(record.urlHash)).length;
+  outcome.created = created;
+  outcome.updated = records.length - created;
+
+  // 4. Detail rows (1:1 with the item) and news membership.
+  const detailWrites = [];
+  const membershipWrites = [];
+  for (const record of records) {
+    const itemId = idByUrlHash.get(record.urlHash);
+    if (!itemId) {
+      outcome.skipped += 1;
+      continue;
+    }
+
+    detailWrites.push({
+      itemId,
+      category: record.category,
+      headlineEn: record.headlineEn,
+      headlineNe: record.headlineNe,
+      summaryEn: record.summaryEn,
+      summaryNe: record.summaryNe,
+      publisher: record.publisher,
+      sourceUrl: record.sourceUrl,
+      publishedAt: isoOrNull(record.publishedAt),
+      loksewaRelevance: record.loksewaRelevance,
+    });
+
+    membershipWrites.push({
+      itemId,
+      module: NEWS_MODULE,
+      score: record.score,
+      scoreBreakdown: record.scoreBreakdown,
+      // Content modules carry no eligibility verdict — the SQL check requires
+      // `eligibility_status is null` for `module = 'news'`.
+      eligibilityStatus: null,
+      status: "active" as const,
+      firstSeenRun: input.runKey ?? null,
+      lastScoredAt: input.now.toISOString(),
+    });
+  }
+
+  const detailRows = await newsRepo.upsertDetails(db, detailWrites);
+  if (detailRows.ok) outcome.details = detailRows.data.length;
+  else outcome.failedStages.push("details");
+
+  const membershipRows = await itemModulesRepo.upsertMany(db, membershipWrites);
+  if (membershipRows.ok) outcome.memberships = membershipRows.data.length;
+  else outcome.failedStages.push("memberships");
+
+  // 5. Clusters. `first_seen_at` is deliberately omitted: the column defaults on
+  //    insert and is preserved on conflict, so a re-run does not move the story's
+  //    first-seen time.
+  const clusterDrafts: NewsPersistCluster[] = [];
+  for (const draft of input.clusters ?? []) {
+    const parsed = newsPersistClusterSchema.safeParse(draft);
+    if (parsed.success) clusterDrafts.push(parsed.data);
+  }
+
+  const clusterWrites = clusterDrafts.map((cluster) => ({
+    storyKey: cluster.storyKey,
+    itemCount: cluster.itemKeys.length,
+    leadItemId: idByUrlHash.get(cluster.leadItemKey) ?? null,
+  }));
+
+  const clusterRows = await newsRepo.upsertClusters(db, clusterWrites);
+  const clusterIdByStoryKey = new Map<string, string>();
+  if (clusterRows.ok) {
+    outcome.clusters = clusterRows.data.length;
+    for (const row of clusterRows.data) clusterIdByStoryKey.set(row.story_key, row.id);
+  } else {
+    outcome.failedStages.push("clusters");
+  }
+
+  // 6. Link each item to its story. This is what lets a reader open an item and
+  //    see the other outlets that carried the same story.
+  let linkFailure = false;
+  for (const cluster of clusterDrafts) {
+    const clusterId = clusterIdByStoryKey.get(cluster.storyKey);
+    if (!clusterId) continue;
+
+    const itemIds = cluster.itemKeys
+      .map((key) => idByUrlHash.get(key))
+      .filter((id): id is string => typeof id === "string");
+    if (itemIds.length === 0) continue;
+
+    const linked = await newsRepo.attachItemsToCluster(db, { clusterId, itemIds });
+    if (linked.ok) outcome.linked += linked.data.length;
+    else linkFailure = true;
+  }
+  if (linkFailure) outcome.failedStages.push("cluster_links");
+
+  // 7. The day's brief: one row per (digest_date, module), rewritten on a re-run.
+  const snapshots: ClusterSnapshot[] = clusterDrafts.map((cluster) => {
+    const lead = leadFor(cluster, records);
+    return {
+      storyKey: cluster.storyKey,
+      rank: cluster.rank,
+      category: cluster.category,
+      headline: cluster.headline,
+      headlineLanguage: cluster.headlineLanguage,
+      headlineEn: lead?.headlineEn ?? null,
+      headlineNe: lead?.headlineNe ?? null,
+      summaryEn: lead?.summaryEn ?? null,
+      summaryNe: lead?.summaryNe ?? null,
+      publisher: lead?.publisher ?? null,
+      sourceUrl: lead?.sourceUrl ?? null,
+      publishedAt: cluster.publishedAt,
+      loksewaRelevance: lead?.loksewaRelevance ?? null,
+      score: cluster.score,
+      itemCount: cluster.itemKeys.length,
+      publishers: [...cluster.publishers],
+      itemIds: cluster.itemKeys
+        .map((key) => idByUrlHash.get(key))
+        .filter((id): id is string => typeof id === "string"),
+    };
+  });
+
+  const briefItemIds = [...new Set(snapshots.flatMap((snapshot) => snapshot.itemIds))].slice(0, 500);
+
+  const brief = await newsRepo.upsertBrief(db, {
+    digestDate,
+    module: NEWS_MODULE,
+    payload: {
+      version: 1,
+      module: NEWS_MODULE,
+      digestDate,
+      generatedAt: input.now.toISOString(),
+      counts: {
+        clusters: snapshots.length,
+        items: records.length,
+        publishers: new Set(records.map((record) => record.publisher)).size,
+        partial: outcome.failedStages.length > 0,
+      },
+      clusters: snapshots,
+    },
+    itemIds: briefItemIds,
+  });
+  if (brief.ok) outcome.briefs = 1;
+  else outcome.failedStages.push("brief");
+
+  outcome.partial = outcome.failedStages.length > 0;
+  return ok(outcome);
+}

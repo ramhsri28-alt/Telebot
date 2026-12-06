@@ -304,6 +304,66 @@ export const earningDetailRowSchema = z.object({
 });
 export type EarningDetailRow = z.infer<typeof earningDetailRowSchema>;
 
+/**
+ * Daily-news categories. Fixed allow-list shared by the SQL constraint, the
+ * repository and the digest renderer, so a new category is added in one place.
+ */
+export const NEWS_CATEGORIES = [
+  "nepal",
+  "world",
+  "technology",
+  "ai",
+  "science",
+  "business",
+] as const;
+export type NewsCategory = (typeof NEWS_CATEGORIES)[number];
+export const newsCategorySchema = z.enum(NEWS_CATEGORIES);
+
+/**
+ * `news_details` (1:1 with `items`). Headlines are stored verbatim in the language
+ * the source published: a missing translation stays `null`, never machine-filled.
+ * `loksewa_relevance` is present only when a real syllabus match was found.
+ */
+export const newsDetailRowSchema = z.object({
+  item_id: z.string().uuid(),
+  category: newsCategorySchema,
+  headline_en: z.string().nullable().default(null),
+  headline_ne: z.string().nullable().default(null),
+  summary_en: z.string().nullable().default(null),
+  summary_ne: z.string().nullable().default(null),
+  publisher: z.string().nullable().default(null),
+  source_url: z.string(),
+  published_at: nullableIso,
+  loksewa_relevance: z.string().nullable().default(null),
+  created_at: iso,
+  updated_at: iso,
+});
+export type NewsDetailRow = z.infer<typeof newsDetailRowSchema>;
+
+/** A story cluster: several sources covering one story (`news_clusters`). */
+export const newsClusterRowSchema = z.object({
+  id: z.string().uuid(),
+  story_key: z.string(),
+  first_seen_at: iso,
+  item_count: z.number().default(0),
+  lead_item_id: z.string().uuid().nullable().default(null),
+  created_at: iso,
+  updated_at: iso,
+});
+export type NewsClusterRow = z.infer<typeof newsClusterRowSchema>;
+
+/** One digest per `(digest_date, module)` (`news_briefs`). */
+export const newsBriefRowSchema = z.object({
+  id: z.string().uuid(),
+  digest_date: z.string(),
+  module: moduleIdSchema,
+  payload: z.unknown().default({}),
+  item_ids: z.array(z.string()).default([]),
+  created_at: iso,
+  updated_at: iso,
+});
+export type NewsBriefRow = z.infer<typeof newsBriefRowSchema>;
+
 /** Parse a row batch, reporting column paths only — never cell values. */
 export function parseRows<S extends z.ZodTypeAny>(
   schema: S,

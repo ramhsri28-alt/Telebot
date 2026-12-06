@@ -74,7 +74,7 @@ describe("migrations", () => {
         order by c.relname`,
     );
 
-    expect(rows.length).toBe(18);
+    expect(rows.length).toBe(19);
     expect(rows.filter((row) => !row.rls)).toEqual([]);
 
     const policies = await db.query<{ count: number }>(
@@ -89,7 +89,7 @@ describe("migrations", () => {
          from information_schema.role_table_grants
         where grantee = 'service_role' and table_schema = 'public' and privilege_type = 'SELECT'`,
     );
-    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(18);
+    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(19);
 
     const rpc = await db.query<{ allowed: boolean }>(
       `select has_function_privilege('service_role',
@@ -107,6 +107,98 @@ describe("migrations", () => {
          'public.claim_delivery(bigint,text,date,integer,text,integer)', 'execute') as allowed`,
     );
     expect(anonRpc.rows[0]?.allowed).toBe(false);
+  });
+
+  it("protects news_details with RLS and role grants", async () => {
+    const rls = await db.query<{ rls: boolean }>(
+      `select c.relrowsecurity as rls
+         from pg_class c
+         join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relname = 'news_details'`,
+    );
+    expect(rls.rows[0]?.rls).toBe(true);
+
+    const anon = await db.query<{ allowed: boolean }>(
+      `select has_table_privilege('anon', 'public.news_details', 'select') as allowed`,
+    );
+    expect(anon.rows[0]?.allowed).toBe(false);
+
+    const authenticated = await db.query<{ allowed: boolean }>(
+      `select has_table_privilege('authenticated', 'public.news_details', 'select') as allowed`,
+    );
+    expect(authenticated.rows[0]?.allowed).toBe(false);
+
+    const service = await db.query<{ allowed: boolean }>(
+      `select has_table_privilege('service_role', 'public.news_details', 'select') as allowed`,
+    );
+    expect(service.rows[0]?.allowed).toBe(true);
+  });
+
+  it("stores one news detail row per item and enforces category and URL rules", async () => {
+    const itemId = await insertItem("1".repeat(64), "Nepal budget passes parliament");
+
+    await db.query(
+      `insert into public.news_details
+         (item_id, category, headline_en, headline_ne, summary_en, summary_ne,
+          publisher, source_url, published_at, loksewa_relevance)
+       values ($1, 'nepal', 'Nepal budget passes parliament', 'नेपालको बजेट संसदबाट पारित',
+               'The budget was passed.', 'बजेट पारित भयो।', 'Kantipur',
+               'https://example.com/news/1', now(), 'Economy and public finance')`,
+      [itemId],
+    );
+
+    const stored = await db.query<{ count: number; category: string; headline_ne: string }>(
+      `select count(*)::int as count, min(category) as category, min(headline_ne) as headline_ne
+         from public.news_details where item_id = $1`,
+      [itemId],
+    );
+    expect(stored.rows[0]?.count).toBe(1);
+    expect(stored.rows[0]?.category).toBe("nepal");
+    expect(stored.rows[0]?.headline_ne).toContain("बजेट");
+
+    // 1:1 — a second detail row for the same item is impossible.
+    await expect(
+      db.query(
+        `insert into public.news_details (item_id, category, headline_en, source_url)
+         values ($1, 'world', 'Another headline', 'https://example.com/news/1b')`,
+        [itemId],
+      ),
+    ).rejects.toThrow();
+
+    const other = await insertItem("2".repeat(64), "Another item");
+
+    // Category allow-list.
+    await expect(
+      db.query(
+        `insert into public.news_details (item_id, category, headline_en, source_url)
+         values ($1, 'sports', 'Headline', 'https://example.com/news/2')`,
+        [other],
+      ),
+    ).rejects.toThrow();
+
+    // A non-http source and a detail with no headline are rejected.
+    await expect(
+      db.query(
+        `insert into public.news_details (item_id, category, headline_en, source_url)
+         values ($1, 'world', 'Headline', 'ftp://example.com/x')`,
+        [other],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into public.news_details (item_id, category, source_url)
+         values ($1, 'world', 'https://example.com/news/3')`,
+        [other],
+      ),
+    ).rejects.toThrow();
+
+    // Cascade: deleting the item removes its detail row.
+    await db.query(`delete from public.items where id = $1`, [itemId]);
+    const afterDelete = await db.query<{ count: number }>(
+      `select count(*)::int as count from public.news_details where item_id = $1`,
+      [itemId],
+    );
+    expect(afterDelete.rows[0]?.count).toBe(0);
   });
 
   it("keeps item identity global while allowing two module memberships", async () => {

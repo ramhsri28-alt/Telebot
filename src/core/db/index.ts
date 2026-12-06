@@ -41,6 +41,10 @@ export {
   eligibilityStatusSchema,
   itemModuleRowSchema,
   itemRowSchema,
+  newsBriefRowSchema,
+  newsCategorySchema,
+  newsClusterRowSchema,
+  newsDetailRowSchema,
   ownerSettingsRowSchema,
   runRowSchema,
   telegramUserRowSchema,
@@ -56,6 +60,10 @@ export {
   type ItemModuleStatus,
   type ItemRow,
   type Language,
+  type NewsBriefRow,
+  type NewsCategory,
+  type NewsClusterRow,
+  type NewsDetailRow,
   type OwnerSettingsRow,
   type RunRow,
   type RunStatus,
@@ -87,4 +95,14 @@ export {
 } from "./repositories/dashboard-login-attempts";
 export { telegramUsersRepo } from "./repositories/telegram-users";
 export { earningRepo, type EarningDetailUpsert } from "./repositories/earning";
+export {
+  NEWS_CATEGORIES,
+  newsRepo,
+  newsBriefWriteSchema,
+  newsClusterWriteSchema,
+  newsDetailWriteSchema,
+  type NewsBriefWrite,
+  type NewsClusterWrite,
+  type NewsDetailWrite,
+} from "./repositories/news";
 export { loksewaRepo } from "./repositories/loksewa";

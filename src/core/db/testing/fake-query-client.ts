@@ -187,6 +187,20 @@ export function createFakeQueryClient(
         };
       case "dashboard_login_attempts":
         return { succeeded: false };
+      case "news_details":
+        return {
+          headline_en: null,
+          headline_ne: null,
+          summary_en: null,
+          summary_ne: null,
+          publisher: null,
+          published_at: null,
+          loksewa_relevance: null,
+        };
+      case "news_clusters":
+        return { first_seen_at: createdAt, item_count: 0, lead_item_id: null };
+      case "news_briefs":
+        return { payload: {}, item_ids: [] };
       case "sources":
         return {
           kind: "rss",
