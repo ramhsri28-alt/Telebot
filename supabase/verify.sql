@@ -72,3 +72,47 @@ order by ordinal_position;
 select table_name from information_schema.tables
 where table_schema = 'public'
   and table_name in ('loksewa_topics','loksewa_questions','loksewa_attempts','loksewa_reviews');
+
+-- 9. No check constraint still allows the retired module. Any row here means a
+--    module allow-list was not narrowed by 20261207100000.
+select conrelid::regclass::text as table_name, conname,
+       pg_get_constraintdef(oid) as definition
+from pg_constraint
+where contype = 'c'
+  and connamespace = 'public'::regnamespace
+  and pg_get_constraintdef(oid) ilike '%loksewa%'
+order by conname;
+
+-- 10. Collection must precede the first delivery, otherwise the day's briefing
+--     waits for the delivery sweeper's three-day look-back. Expect status NULL;
+--     collection_not_before_delivery warnings surface in the settings API.
+select id,
+       earning_collection_time, career_collection_time, news_collection_time,
+       delivery_times[1] as first_delivery_time,
+       case
+         when earning_collection_enabled and earning_collection_time >= delivery_times[1]
+           then 'WARN earning collects at or after delivery'
+         when career_collection_enabled and career_collection_time >= delivery_times[1]
+           then 'WARN career collects at or after delivery'
+         when news_collection_enabled and news_collection_time >= delivery_times[1]
+           then 'WARN news collects at or after delivery'
+       end as status
+from public.owner_settings
+where id = 'owner';
+
+-- 11. rls_auto_enable must not be executable by PUBLIC / anon / authenticated.
+--     The event trigger still fires because it runs as the function owner.
+select p.proname as object,
+       has_function_privilege('anon', p.oid, 'execute') as anon_can_execute,
+       has_function_privilege('authenticated', p.oid, 'execute') as authenticated_can_execute,
+       exists (
+         select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+          where a.grantee = 0 and a.privilege_type = 'EXECUTE'
+       ) as public_can_execute
+from pg_proc p
+where p.oid = to_regprocedure('public.rls_auto_enable()');
+
+-- 12. Hosted migration history vs this repository. Run supabase/history-reconciliation.sql
+--     for the per-file mapping and the exact `supabase migration repair` commands;
+--     this query only summarises it.
+select count(*) as recorded_versions from supabase_migrations.schema_migrations;

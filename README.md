@@ -146,21 +146,35 @@ creating the schema in the shared project.
    Also set `CRON_SECRET`, `TELEGRAM_*`, `DASHBOARD_PASSWORD` and
    `DASHBOARD_SESSION_SECRET` if you want those capabilities. Leave `AI_*` as-is
    unless you have a provider.
-4. **Apply all migrations in the correct order.** They live in
-   `supabase/migrations/` and are applied in filename order. Link the CLI to the
-   existing shared project (never a new or branch-specific one) and check the
-   hosted migration status first. Easiest: use the Supabase CLI against your project:
+4. **Reconcile the hosted migration history, then apply the pending migrations.**
+   Sixteen migrations are already present in the shared project, but they were
+   applied through the SQL Editor, so `supabase_migrations.schema_migrations`
+   records apply timestamps instead of the local filename timestamps and
+   `supabase db push` sees every file as unapplied. Never re-run those files:
 
    ```bash
-   # one-time: install the CLI (https://supabase.com/docs/guides/cli)
-   supabase login
+   # 0. Evidence check, offline (no database access):
+   node scripts/check-migration-history.mjs --commands
+
+   # 1. Run supabase/history-reconciliation.sql in the SQL Editor (read-only).
+   #    Each of the sixteen rows must report MISSING + a repair command.
+
+   # 2. Record the local timestamps. History rows only; no migration SQL runs.
    supabase link --project-ref <your-project-ref>
+   supabase migration repair --status applied 20261204090000
+   #    … one command per version, printed by the script above
+
+   # 3. Confirm the sixteen are applied and only the three new files are pending.
+   supabase migration list --linked
+
+   # 4. Apply only the pending migrations.
+   supabase db push --dry-run
    supabase db push
    ```
 
-   Or paste each file from `supabase/migrations/` (in filename order) into the
-   Supabase SQL Editor and run them. Re-running is safe: every migration is
-   idempotent.
+   Do not paste the pending files into the SQL Editor instead: that applies the
+   SQL but leaves the history unmatchable again. `supabase/README.md` documents
+   the full procedure and the expected output.
 5. **Verify the required objects exist.** Run the read-only SQL in
    `supabase/verify.sql` in the SQL Editor, and/or the Node check:
 
@@ -184,8 +198,12 @@ Required tables (16): `sources`, `items`, `item_modules`, `earning_opportunities
 Required RPCs: `claim_delivery`, `expire_stale_delivery_leases`, `prune_operations`,
 `reserve_ai_attempt` (plus the `set_updated_at` trigger function).
 
-The forward migration `20261207100000_remove_loksewa_add_career.sql` has **not** been applied. It
-removes the four historical Loksewa tables and the news relevance columns; apply it only after review.
+Three migrations have **not** been applied: `20261207100000_remove_loksewa_add_career.sql`
+(career columns, Loksewa rows/tables/columns and every module allow-list), `20261207110000_schedule_consistency.sql`
+(collection defaults 05:00/05:15 and a guarded singleton reconciliation) and
+`20261207120000_harden_rls_auto_enable.sql` (revoke `EXECUTE` from `PUBLIC`/`anon`/`authenticated`).
+Apply them only after the history reconciliation above and a review of the schedule decision in
+`supabase/README.md`.
 
 See `supabase/README.md` for the hosted-Postgres verification items that only a
 real project can confirm (service-role BYPASSRLS, default privileges, PostgREST
@@ -204,7 +222,8 @@ bigint handling, statement timeouts).
 
 The implementation is complete in code. What remains needs approval and real services:
 
-1. Apply the new migration to the shared Supabase project, then deploy.
+1. Reconcile the hosted migration history, apply the three pending migrations to the shared Supabase
+   project, then deploy (see step 4 above and `supabase/README.md`).
 2. Save the settings page once and call `/api/cron/earning`, `/api/cron/career` and `/api/cron/news`
    with the cron secret — those are the first live collections.
 3. Create the Telegram bot and register the webhook — that is the first real delivery.

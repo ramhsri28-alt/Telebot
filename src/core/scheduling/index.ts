@@ -17,6 +17,22 @@ export {
 } from "./delivery-plan";
 
 export {
+  COLLECTION_MODULES,
+  COLLECTION_WARNING_PREFIX,
+  collectionOrderWarnings,
+  type CollectionModule,
+  type CollectionPreference,
+  type CollectionPreferences,
+} from "./automation-window";
+
+export {
+  DELIVERY_LOOKBACK_DAYS,
+  deliveryRunCandidates,
+  resolveDeliveryRunKey,
+  type ResolvedDeliveryRun,
+} from "./delivery-lookback";
+
+export {
   describeError,
   fromUnknown,
   isAppError,

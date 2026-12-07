@@ -8,6 +8,7 @@ import {
   type QueryClient,
 } from "@/core/db";
 import { eligibilityStatus, evaluateEligibility, type OwnerProfile } from "@/core/eligibility";
+import { collectionOrderWarnings } from "@/core/scheduling/automation-window";
 import { syncAutomationSchedules } from "@/core/scheduling/automation-schedules";
 import { err, fail, ok, type Result } from "@/shared/types/result";
 import { MODULE_IDS, type ModuleId } from "@/shared/types/modules";
@@ -249,6 +250,30 @@ export async function saveOwnerSettings(
   });
   const warnings: string[] = [...syncResult.warnings];
   if (!syncResult.ok) warnings.push("automation_schedule_sync_failed");
+
+  // Ordering advisory, not a rewrite: collection should finish before the first
+  // delivery slot, otherwise the day's briefing waits for the sweeper's look-back.
+  // An owner who saved a later collection time keeps it and sees the warning.
+  warnings.push(
+    ...collectionOrderWarnings({
+      notificationsEnabled: settings.notificationsEnabled,
+      deliveryTimes: settings.deliveryTimes,
+      collections: {
+        earning: {
+          enabled: settings.earningCollectionEnabled,
+          time: settings.earningCollectionTime,
+        },
+        career: {
+          enabled: settings.careerCollectionEnabled,
+          time: settings.careerCollectionTime,
+        },
+        news: {
+          enabled: settings.newsCollectionEnabled,
+          time: settings.newsCollectionTime,
+        },
+      },
+    }),
+  );
   const modules: ModulePreferences = {};
 
   const requestedModules = modulesParsed.data;

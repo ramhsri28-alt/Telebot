@@ -150,6 +150,8 @@ describe("PATCH /api/dashboard/settings", () => {
       settings: { age: 18 },
       eligibility: { checked: 0, changed: 0 },
       ownerChatConfigured: true,
+      // Collection defaults (05:00/05:05/05:15) precede the 06:00 delivery.
+      warnings: [],
     });
 
     const reloaded = await GET(makeRequest({ method: "GET" }));
@@ -184,7 +186,14 @@ describe("PATCH /api/dashboard/settings", () => {
     expect(await saved.json()).toMatchObject({
       settings: { deliveriesPerDay: 2, deliveryTimes: ["05:00", "18:00"] },
       modules: { career: false },
-      warnings: [],
+      // Moving the first delivery to 05:00 makes every default collection time
+      // (05:00/05:05/05:15) simultaneous with or later than delivery: advisory
+      // warnings, but the save still succeeds and the values are kept.
+      warnings: [
+        "collection_not_before_delivery:earning",
+        "collection_not_before_delivery:career",
+        "collection_not_before_delivery:news",
+      ],
     });
 
     const reloaded = await GET(makeRequest({ method: "GET" }));

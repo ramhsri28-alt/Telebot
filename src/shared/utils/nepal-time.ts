@@ -55,6 +55,15 @@ export function isValidDayKey(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+/** Shift a `YYYY-MM-DD` day key by whole days (negative shifts into the past). */
+export function shiftDayKey(dayKey: string, days: number): string {
+  if (!isValidDayKey(dayKey)) {
+    throw new Error("shiftDayKey expects a YYYY-MM-DD day key");
+  }
+  const shifted = Date.parse(`${dayKey}T00:00:00.000Z`) + Math.trunc(days) * DAY_MS;
+  return new Date(shifted).toISOString().slice(0, 10);
+}
+
 /**
  * Whole days between two day keys (`later - earlier`). Negative when `later`
  * precedes `earlier`. Used to size the missed-run catch-up window.

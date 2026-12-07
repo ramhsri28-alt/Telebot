@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
 import { syncAutomationSchedules } from "@/core/scheduling/automation-schedules";
+import { resolveDeliveryRunKey } from "@/core/scheduling/delivery-lookback";
 import { planDelivery } from "@/core/scheduling/delivery-plan";
 import { verifyCronAuth } from "@/core/scheduling/cron-auth";
 import { createLogger } from "@/core/scheduling/logger";
@@ -148,6 +149,20 @@ export async function GET(request: Request) {
       continue;
     }
 
+    // A run collected after the previous sweep (the owner schedules collection
+    // later than delivery, or a source was slow) belongs to an earlier day key.
+    // Deliver the newest deliverable day within the bounded look-back instead of
+    // losing it; an already-sent day is skipped by the deliveries claim.
+    const target = await resolveDeliveryRunKey(db.data, {
+      module: moduleId,
+      todayKey: runKey,
+    });
+    if (!target.ok) {
+      logger.error({ code: target.error.code, module: moduleId }, "deliver_run_key_failed");
+      results.push({ module: moduleId, ok: false, error: "run_key_unavailable" });
+      continue;
+    }
+
     const recipients = await resolveRecipients(db.data, { module: moduleId, ownerChatId });
     if (!recipients.ok) {
       logger.error({ code: recipients.error.code, module: moduleId }, "deliver_recipients_failed");
@@ -159,7 +174,7 @@ export async function GET(request: Request) {
       db: db.data,
       telegram,
       module: moduleId,
-      runKey,
+      runKey: target.data.runKey,
       now,
       recipients: recipients.data,
       leaseOwner: `cron-deliver:${moduleId}:${randomUUID()}`,
@@ -177,6 +192,8 @@ export async function GET(request: Request) {
     results.push({
       module: moduleId,
       ok: true,
+      runKey: target.data.runKey,
+      lookbackDays: target.data.lookbackDays,
       readiness: data.readiness,
       runStatus: data.runStatus,
       items: data.itemCount,

@@ -107,6 +107,43 @@ async function main() {
     }
   }
 
+  // 2b. Collection must precede the first delivery slot. This reads two columns
+  //     of the singleton row only; it never prints the row.
+  {
+    const { data, error } = await client
+      .from("owner_settings")
+      .select(
+        "earning_collection_enabled,earning_collection_time,career_collection_enabled,career_collection_time,news_collection_enabled,news_collection_time,delivery_times,notifications_enabled",
+      )
+      .eq("id", "owner")
+      .limit(1);
+
+    if (error) {
+      fail(`collection schedule check failed: ${error.message}`);
+      failures += 1;
+    } else {
+      const row = Array.isArray(data) ? data[0] : undefined;
+      const deliveryTimes = Array.isArray(row?.delivery_times) ? row.delivery_times : [];
+      const firstDelivery = deliveryTimes[0];
+      if (row && row.notifications_enabled !== false && typeof firstDelivery === "string") {
+        const offenders = ["earning", "career", "news"].filter((module) => {
+          const enabled = row[`${module}_collection_enabled`];
+          const time = row[`${module}_collection_time`];
+          return enabled !== false && typeof time === "string" && time >= firstDelivery;
+        });
+        if (offenders.length > 0) {
+          console.log(
+            `[verify-supabase] WARN: ${offenders.join(", ")} collect at or after the first ` +
+              `delivery (${firstDelivery}) — the delivery sweeper must use its look-back. ` +
+              "Adjust the collection times in the dashboard if that is not intended.",
+          );
+        } else {
+          ok("collection times precede the first delivery time");
+        }
+      }
+    }
+  }
+
   // 3. RPC reachability: claim_delivery with an invalid lease must raise the
   //    documented check_violation *before* any insert, proving the function
   //    exists, is callable by the service role, and is not exposed in a

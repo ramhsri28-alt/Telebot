@@ -81,21 +81,72 @@ begin
 end
 $$;
 
--- 4. The brief module allow-list no longer includes Loksewa. Career already has a
---    dedicated detail table and is an allowed module.
-alter table public.news_briefs
-  drop constraint if exists news_briefs_module_allowed;
-
-alter table public.news_briefs
-  add constraint news_briefs_module_allowed check (module in ('earning', 'career', 'news'));
-
--- 5. Remove retired rows before dropping their tables.
+-- 4. Remove retired rows before any constraint stops allowing them. This must
+--    run *before* step 5 narrows `news_briefs_module_allowed`: adding the
+--    constraint while a `module = 'loksewa'` row still exists fails, and the
+--    delete would then have no valid path back. Ordering is asserted by
+--    src/core/db/migrations.test.ts.
 delete from public.subscriptions where module = 'loksewa';
 delete from public.deliveries where module = 'loksewa';
 delete from public.runs where module = 'loksewa';
 delete from public.item_modules where module = 'loksewa';
 delete from public.news_briefs where module = 'loksewa';
 delete from public.ai_usage where module = 'loksewa';
+
+-- 5. Every remaining module allow-list loses the retired module. The historical
+--    migration files keep their original constraint text; narrowing happens here
+--    so a re-run of the history stays valid.
+alter table public.news_briefs
+  drop constraint if exists news_briefs_module_allowed;
+
+alter table public.news_briefs
+  add constraint news_briefs_module_allowed check (module in ('earning', 'career', 'news'));
+
+alter table public.sources
+  drop constraint if exists sources_module_allowed;
+
+alter table public.sources
+  add constraint sources_module_allowed check (module in ('earning', 'career', 'news'));
+
+alter table public.item_modules
+  drop constraint if exists item_modules_module_allowed;
+
+alter table public.item_modules
+  add constraint item_modules_module_allowed check (module in ('earning', 'career', 'news'));
+
+alter table public.item_modules
+  drop constraint if exists item_modules_content_no_eligibility;
+
+alter table public.item_modules
+  add constraint item_modules_content_no_eligibility check (
+    module <> 'news' or eligibility_status is null
+  );
+
+alter table public.subscriptions
+  drop constraint if exists subscriptions_module_allowed;
+
+alter table public.subscriptions
+  add constraint subscriptions_module_allowed check (module in ('earning', 'career', 'news'));
+
+alter table public.runs
+  drop constraint if exists runs_module_allowed;
+
+alter table public.runs
+  add constraint runs_module_allowed check (module in ('earning', 'career', 'news'));
+
+alter table public.deliveries
+  drop constraint if exists deliveries_module_allowed;
+
+alter table public.deliveries
+  add constraint deliveries_module_allowed check (module in ('earning', 'career', 'news'));
+
+alter table public.ai_usage
+  drop constraint if exists ai_usage_module_allowed;
+
+alter table public.ai_usage
+  add constraint ai_usage_module_allowed check (
+    module is null or module in ('earning', 'career', 'news')
+  );
 
 -- 6. Drop dependent tables in reverse dependency order.
 drop table if exists public.loksewa_reviews cascade;

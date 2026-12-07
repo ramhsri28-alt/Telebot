@@ -648,6 +648,48 @@ describe("migrations", () => {
 });
 
 describe("Loksewa removal and career schema", () => {
+  it("removes retired rows before narrowing the news brief allow-list", () => {
+    const sql = readFileSync(
+      join(MIGRATIONS_DIR, "20261207100000_remove_loksewa_add_career.sql"),
+      "utf8",
+    );
+    const deleteIndex = sql.indexOf("delete from public.news_briefs where module = 'loksewa'");
+    const constraintIndex = sql.indexOf("add constraint news_briefs_module_allowed");
+
+    expect(deleteIndex).toBeGreaterThan(-1);
+    expect(constraintIndex).toBeGreaterThan(-1);
+    // Adding the narrowed constraint first would fail on any surviving row and
+    // leave no valid path to delete it.
+    expect(deleteIndex).toBeLessThan(constraintIndex);
+  });
+
+  it("leaves no Loksewa entry in any remaining check constraint", async () => {
+    const { rows } = await db.query<{ table_name: string; conname: string; definition: string }>(
+      `select conrelid::regclass::text as table_name,
+              conname,
+              pg_get_constraintdef(oid) as definition
+         from pg_constraint
+        where contype = 'c'
+          and connamespace = 'public'::regnamespace
+          and pg_get_constraintdef(oid) ilike '%loksewa%'
+        order by conname`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("allows only the three active modules in the news brief allow-list", async () => {
+    const { rows } = await db.query<{ definition: string }>(
+      `select pg_get_constraintdef(oid) as definition
+         from pg_constraint
+        where conrelid = 'public.news_briefs'::regclass
+          and conname = 'news_briefs_module_allowed'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.definition).toContain("'earning'");
+    expect(rows[0]?.definition).toContain("'career'");
+    expect(rows[0]?.definition).toContain("'news'");
+  });
+
   it("drops every Loksewa table and the news relevance columns", async () => {
     const tables = await db.query<{ table_name: string }>(
       `select table_name from information_schema.tables
@@ -685,5 +727,99 @@ describe("Loksewa removal and career schema", () => {
           and column_name in ('career_collection_enabled', 'career_collection_time')`,
     );
     expect(schedule.rows).toHaveLength(2);
+  });
+});
+
+describe("schedule consistency and security hardening", () => {
+  const scheduleMigration = () =>
+    readFileSync(join(MIGRATIONS_DIR, "20261207110000_schedule_consistency.sql"), "utf8");
+
+  it("defaults collection before the 06:00 delivery", async () => {
+    const { rows } = await db.query<{ column_name: string; column_default: string | null }>(
+      `select column_name, column_default
+         from information_schema.columns
+        where table_schema = 'public' and table_name = 'owner_settings'
+          and column_name in ('earning_collection_time', 'career_collection_time', 'news_collection_time')
+        order by column_name`,
+    );
+    const defaults = Object.fromEntries(rows.map((row) => [row.column_name, row.column_default]));
+    expect(defaults.earning_collection_time).toContain("05:00");
+    expect(defaults.career_collection_time).toContain("05:05");
+    expect(defaults.news_collection_time).toContain("05:15");
+  });
+
+  it("reconciles untouched collection defaults but preserves an owner-saved time", async () => {
+    // Simulate the pre-20261207110000 hosted row: the old schema defaults.
+    await db.query(
+      `update public.owner_settings
+          set earning_collection_time = '07:00', news_collection_time = '07:15'
+        where id = 'owner'`,
+    );
+    await db.exec(scheduleMigration());
+
+    const reconciled = await db.query<{ earning: string; news: string }>(
+      `select earning_collection_time as earning, news_collection_time as news
+         from public.owner_settings where id = 'owner'`,
+    );
+    expect(reconciled.rows[0]).toEqual({ earning: "05:00", news: "05:15" });
+
+    // An explicit owner choice is never overwritten, and re-running is a no-op.
+    await db.query(
+      `update public.owner_settings set earning_collection_time = '07:30' where id = 'owner'`,
+    );
+    await db.exec(scheduleMigration());
+    await db.exec(scheduleMigration());
+
+    const preserved = await db.query<{ earning: string }>(
+      `select earning_collection_time as earning from public.owner_settings where id = 'owner'`,
+    );
+    expect(preserved.rows[0]?.earning).toBe("07:30");
+  });
+
+  it("revokes rls_auto_enable from PUBLIC, anon and authenticated only", async () => {
+    // Supabase provisions this function; PGlite does not, so model its grants.
+    await db.exec(`
+      create or replace function public.rls_auto_enable() returns void
+        language plpgsql as $$ begin return; end $$;
+      grant execute on function public.rls_auto_enable() to public;
+      grant execute on function public.rls_auto_enable() to anon;
+      grant execute on function public.rls_auto_enable() to authenticated;
+    `);
+
+    const before = await db.query<{ anon_can: boolean; authenticated_can: boolean }>(
+      `select has_function_privilege('anon', 'public.rls_auto_enable()', 'execute') as anon_can,
+              has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute') as authenticated_can`,
+    );
+    expect(before.rows[0]).toEqual({ anon_can: true, authenticated_can: true });
+
+    const migration = readFileSync(
+      join(MIGRATIONS_DIR, "20261207120000_harden_rls_auto_enable.sql"),
+      "utf8",
+    );
+    await db.exec(migration);
+    await db.exec(migration);
+
+    const after = await db.query<{
+      anon_can: boolean;
+      authenticated_can: boolean;
+      public_can: boolean;
+      owner_can: boolean;
+    }>(
+      `select has_function_privilege('anon', 'public.rls_auto_enable()', 'execute') as anon_can,
+              has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute') as authenticated_can,
+              exists (
+                select 1 from pg_proc p,
+                     aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                 where p.oid = 'public.rls_auto_enable()'::regprocedure
+                   and a.grantee = 0 and a.privilege_type = 'EXECUTE'
+              ) as public_can,
+              has_function_privilege(current_user, 'public.rls_auto_enable()', 'execute') as owner_can`,
+    );
+    expect(after.rows[0]).toEqual({
+      anon_can: false,
+      authenticated_can: false,
+      public_can: false,
+      owner_can: true,
+    });
   });
 });

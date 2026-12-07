@@ -6,6 +6,7 @@ import {
   nepalDate,
   nepalDayWindow,
   nepalRunKey,
+  shiftDayKey,
 } from "./nepal-time";
 
 describe("nepalDate", () => {
@@ -55,5 +56,13 @@ describe("day keys", () => {
     expect(daysBetweenDayKeys("2026-12-01", "2026-12-04")).toBe(3);
     expect(daysBetweenDayKeys("2026-12-04", "2026-12-04")).toBe(0);
     expect(() => daysBetweenDayKeys("nope", "2026-12-04")).toThrow();
+  });
+
+  it("shifts day keys by whole days, across month and year boundaries", () => {
+    expect(shiftDayKey("2026-12-07", -1)).toBe("2026-12-06");
+    expect(shiftDayKey("2026-03-01", -1)).toBe("2026-02-28");
+    expect(shiftDayKey("2026-01-01", -1)).toBe("2025-12-31");
+    expect(shiftDayKey("2026-12-07", 0)).toBe("2026-12-07");
+    expect(() => shiftDayKey("07-12-2026", -1)).toThrow();
   });
 });

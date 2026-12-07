@@ -443,6 +443,14 @@ for the current Nepal date and records the rest as pending. If it fires before a
 late collection job delivers its own module when it finishes; if it fires after, it delivers everything.
 Either way each chat receives exactly one message per module per date.
 
+**Late collection is still delivered.** Because the sweep may legitimately run before the day's
+collection exists (owner-scheduled collection after the delivery hour, a slow source, a cron that fired
+late), the sweeper resolves the newest *deliverable* day within the same three-day catch-up window
+before claiming: today first, then yesterday, then up to two more days back. The `deliveries` claim is
+keyed by `(chat, module, run_key, slot)`, so an already-sent day is skipped and a looked-back day is
+still sent exactly once. `collectionOrderWarnings` (settings) surfaces the configuration that relies on
+this — a collection time at or after the first delivery time.
+
 ### 7.2 Schedule (convenience order only)
 
 | Cron expression (UTC) | NPT | Route | Purpose |
@@ -454,6 +462,14 @@ Either way each chat receives exactly one message per module per date.
 
 The static crons are a first-deployment fallback. Once Vercel OIDC schedules are available, the saved
 settings sync the three collection jobs, and the deliver sweep reconciles them once per fire.
+
+Both paths call the same idempotent route: a second fire for the same Nepal day returns
+`alreadyCompleted` and sends nothing, so a static cron and a dynamic schedule firing on the same day is
+a no-op rather than a duplicate. The static expressions define the guarantee — collection at
+05:00/05:05/05:15 NPT finishes before the 06:00 delivery — and the dynamic schedules carry the owner's
+own times. `owner_settings` column defaults match the static window (05:00 / 05:05 / 05:15), and the
+settings schema warns (`collection_not_before_delivery:<module>`) when an owner saves a collection time
+at or after their first delivery time instead of silently adjusting it.
 
 Separation rationale: collection is fetch-bound and failure-prone; delivery is message-bound and must
 succeed even if one module's collection failed (it sends whatever is stored for today, and says so).

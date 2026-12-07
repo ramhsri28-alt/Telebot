@@ -1,10 +1,13 @@
 # `supabase` — database migrations
 
-Status: **17 ordered migrations written** (Stages 2–3, 6A/6B, 8.1, 8.5, automation schedules and the Career/Loksewa-removal migration). They have
-been executed twice against an in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including
-the grant checks, the settings/slot constraints, the news tables and a concurrent burst against the AI
-budget reservation. They have **not** yet been applied to the shared hosted Supabase project; verify the
-hosted migration status against that project before applying anything.
+Status: **19 ordered migrations written**. Sixteen are already present in the shared hosted Supabase
+project (applied through the SQL Editor, so their recorded versions are apply timestamps — see
+“Hosted migration history” below); three are pending:
+`20261207100000_remove_loksewa_add_career.sql`, `20261207110000_schedule_consistency.sql` and
+`20261207120000_harden_rls_auto_enable.sql`. The full set is executed twice against an in-process
+Postgres (PGlite) by `src/core/db/migrations.test.ts`, including the grant checks, the settings/slot
+constraints, the news tables, the schedule reconciliation and the `rls_auto_enable` revocation.
+Nothing here has been pushed to the hosted project — verify its status before applying anything.
 
 This repository uses **one shared Supabase project** for `main` and every feature branch. Do not create
 another Supabase project for testing or for an individual branch.
@@ -29,7 +32,11 @@ another Supabase project for testing or for an individual branch.
 | `20261206091000_news_details_ai.sql` | Additive `*_ai` columns on `news_details` plus provenance and length constraints; AI output never overwrites the source text |
 | `20261206092000_ai_usage_reservation.sql` | `ai_budget` (one counter row per budget window, RLS on) and `reserve_ai_attempt(...)`: atomic daily AI cap, revoked from `PUBLIC`, granted to `service_role` |
 | `20261207090000_automation_schedules.sql` | Owner-controlled earning/news collection schedules on `owner_settings` |
-| `20261207100000_remove_loksewa_add_career.sql` | Adds career eligibility columns and schedule, removes news Loksewa fields, drops the four Loksewa tables. **Not applied to hosted Supabase.** |
+| `20261207100000_remove_loksewa_add_career.sql` | Adds career eligibility columns and schedule, deletes retired rows, removes news Loksewa fields, narrows every module allow-list, drops the four Loksewa tables. |
+| `20261207110000_schedule_consistency.sql` | Collection defaults (05:00/05:15) and a guarded reconciliation of the singleton row, so collection precedes the 06:00 delivery. |
+| `20261207120000_harden_rls_auto_enable.sql` | Revokes `EXECUTE` on `public.rls_auto_enable()` from `PUBLIC`, `anon` and `authenticated`. |
+
+All three are **not applied to hosted Supabase** yet.
 
 ## Conventions
 
@@ -90,8 +97,9 @@ project only after approval. Before trusting the hosted schema, verify on the re
    unbounded deletes by design but small in practice; confirm they finish inside the project's statement
    timeout through the pooler.
 6. **Migration ordering via the Supabase CLI.** Link the CLI to the existing shared project (never a new
-   or branch-specific project), apply the files in filename order, and confirm a second `db push` is a
-   no-op (local idempotency is already tested).
+   or branch-specific project), reconcile the recorded history first (see “Hosted migration history”),
+   apply the files in filename order, and confirm a second `db push` is a no-op (local idempotency is
+   already tested).
 7. **AI budget reservation.** `public.reserve_ai_attempt(timestamptz, timestamptz, integer, text, text,
    text, text, integer, text)` must be callable with the service-role key and must not be exposed to
    `anon`/`authenticated`. Run two invocations concurrently (two SQL sessions) with a limit of 1 against a
@@ -106,3 +114,76 @@ project only after approval. Before trusting the hosted schema, verify on the re
 9. **Daily News delivery.** `news_briefs.module` allows `earning`, `career` and `news`, and the delivery
    RPC's unique key includes `slot`. A late delivery reads the same `(module, run_key)` brief that
    collection wrote, so verify one collection followed by a later `/api/cron/deliver` fire.
+
+## Hosted migration history
+
+The hosted project (`erslwtzhdvvtpwjivqny`) records **sixteen** migrations whose `version` values are the
+*timestamps at which the SQL Editor ran them* (`20261205110146`, …), not the timestamps in the local
+filenames (`20261204090000_helpers`, …). The SQL of each is present in the hosted schema; the CLI simply
+cannot match the version. `supabase db push` compares timestamps only, so today it reports all sixteen
+as unapplied and refuses with a history mismatch. **Do not work around it by re-running the SQL** — do
+not paste the files into the SQL Editor again, and do not hand-edit `schema_migrations`.
+
+The evidence lives in `supabase/migration-history.json` (local version → recorded hosted version for
+each of the sixteen, plus the three pending files). Two helpers read it:
+
+```bash
+# Offline: verifies every local file is classified exactly once, that applied
+# filenames still match, and that pending files sort after the applied set.
+node scripts/check-migration-history.mjs --commands
+```
+
+```sql
+-- Read-only, in the Supabase SQL Editor: shows which local timestamps the CLI is
+-- missing and prints the exact repair command for each row.
+-- See supabase/history-reconciliation.sql
+```
+
+### Approved reconciliation procedure
+
+1. Run `supabase/history-reconciliation.sql` in the SQL Editor. Every one of the sixteen rows must say
+   `MISSING — repair required` with a `supabase migration repair --status applied <version>` command;
+   the second result must list exactly the sixteen legacy timestamp rows and nothing else. If either
+   result differs, stop: the mapping is stale.
+2. Link the CLI to the existing project (never a new one): `supabase link --project-ref erslwtzhdvvtpwjivqny`.
+3. Record the local timestamps — this writes *history rows only* and executes **no migration SQL**:
+   `supabase migration repair --status applied <version>` for each of the sixteen
+   (`node scripts/check-migration-history.mjs --commands` prints the full list in order).
+4. Verify: `supabase migration list --linked` shows the sixteen applied and the three pending
+   (`20261207100000`, `20261207110000`, `20261207120000`); nothing else is pending and nothing shows as
+   missing locally. A second run of `history-reconciliation.sql` must report `OK` for all sixteen.
+5. Review, then apply only the pending files: `supabase db push --dry-run`, then `supabase db push`, then
+   `node --env-file=.env.local scripts/verify-supabase.mjs` and `supabase/verify.sql`.
+
+Steps 3–5 are database writes and are **explicitly authorised acts** (AGENTS.md §3.12); they have not
+been performed. The legacy timestamp rows stay in place: they are inert history, and deleting them would
+be an unauthorised rewrite of the hosted history.
+
+## Scheduling invariant: collection before delivery
+
+Owner settings hold three collection times and one or two delivery times, all wall-clock Nepal time.
+The guarantee is that collection finishes first:
+
+- Schema defaults are `05:00` (earning), `05:05` (career) and `05:15` (news), before the default `06:00`
+  delivery — the same window as the static crons in `vercel.json`.
+- `20261207090000` had set `07:00`/`07:15`, after the delivery hour. `20261207110000` fixes the defaults
+  and moves the singleton row **only where it still holds those old defaults** (the value a migration
+  wrote, not an owner edit). A saved value such as `07:30` is preserved; it is the owner's choice.
+- The settings API returns `collection_not_before_delivery:<module>` warnings when an enabled module
+  collects at or after the first delivery time. It never rewrites the saved times.
+- `/api/cron/deliver` resolves the newest deliverable run within the three-day catch-up window, so a
+  module collected after the sweep is still delivered (exactly once, by the `deliveries` claim).
+
+**Decision still needed from the owner:** the hosted singleton currently collects at 07:00/07:15 and
+delivers at 06:00 — that shape is what `20261207110000` moves to 05:00/05:15. If those times were a
+deliberate choice rather than the old default, revert them in the dashboard *after* the migration; the
+migration will not touch them again.
+
+## Security advisor hardening
+
+`20261207120000_harden_rls_auto_enable.sql` revokes `EXECUTE` on `public.rls_auto_enable()` from `PUBLIC`,
+`anon` and `authenticated`. The function is Supabase platform code attached to the `ensure_rls` event
+trigger and runs as its owner (`postgres`, `SECURITY DEFINER`), so the trigger keeps working: the owner
+always retains `EXECUTE`, and the CLI migrates as `postgres`. The migration is guarded with
+`to_regprocedure`, so it is a no-op on a plain Postgres (the PGlite test database). No other function or
+policy is changed.

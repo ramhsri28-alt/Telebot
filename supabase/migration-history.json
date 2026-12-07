@@ -1,0 +1,28 @@
+{
+  "$comment": "Hosted Supabase migration history for project erslwtzhdvvtpwjivqny, captured read-only on 2026-12-07. `version` is the local migration filename prefix; `hostedVersion` is the value stored in supabase_migrations.schema_migrations when the same SQL was applied through the hosted SQL Editor (an apply timestamp, not the filename timestamp). The SQL of each entry is already present in the hosted schema; nothing may be re-run for these. scripts/check-migration-history.mjs and supabase/history-reconciliation.sql read this file's list, so update both places together.",
+  "projectRef": "erslwtzhdvvtpwjivqny",
+  "capturedAt": "2026-12-07",
+  "applied": [
+    { "version": "20261204090000", "name": "20261204090000_helpers.sql", "hostedVersion": "20261205110146", "hostedName": "20261204090000_helpers" },
+    { "version": "20261204090100", "name": "20261204090100_sources_items.sql", "hostedVersion": "20261205110209", "hostedName": "20261204090100_sources_items" },
+    { "version": "20261204090200", "name": "20261204090200_module_details.sql", "hostedVersion": "20261205110230", "hostedName": "20261204090200_module_details" },
+    { "version": "20261204090300", "name": "20261204090300_loksewa.sql", "hostedVersion": "20261205110249", "hostedName": "20261204090300_loksewa" },
+    { "version": "20261204090400", "name": "20261204090400_operations.sql", "hostedVersion": "20261205110318", "hostedName": "20261204090400_operations" },
+    { "version": "20261204090500", "name": "20261204090500_indexes.sql", "hostedVersion": "20261205110335", "hostedName": "20261204090500_indexes" },
+    { "version": "20261204090600", "name": "20261204090600_rls.sql", "hostedVersion": "20261205110346", "hostedName": "20261204090600_rls" },
+    { "version": "20261204090700", "name": "20261204090700_maintenance.sql", "hostedVersion": "20261205110401", "hostedName": "20261204090700_maintenance" },
+    { "version": "20261204100000", "name": "20261204100000_candidate_membership.sql", "hostedVersion": "20261205110412", "hostedName": "20261204100000_candidate_membership" },
+    { "version": "20261204100100", "name": "20261204100100_service_role_grants.sql", "hostedVersion": "20261205110421", "hostedName": "20261204100100_service_role_grants" },
+    { "version": "20261205090000", "name": "20261205090000_owner_settings.sql", "hostedVersion": "20261205110435", "hostedName": "20261205090000_owner_settings" },
+    { "version": "20261205090100", "name": "20261205090100_delivery_slots.sql", "hostedVersion": "20261205110452", "hostedName": "20261205090100_delivery_slots" },
+    { "version": "20261206090000", "name": "20261206090000_news_details.sql", "hostedVersion": "20261206120000", "hostedName": "20261206090000_news_details" },
+    { "version": "20261206091000", "name": "20261206091000_news_details_ai.sql", "hostedVersion": "20261206120001", "hostedName": "20261206091000_news_details_ai" },
+    { "version": "20261206092000", "name": "20261206092000_ai_usage_reservation.sql", "hostedVersion": "20261206120002", "hostedName": "20261206092000_ai_usage_reservation" },
+    { "version": "20261207090000", "name": "20261207090000_automation_schedules.sql", "hostedVersion": "20261207013703", "hostedName": "20261207090000_automation_schedules" }
+  ],
+  "pending": [
+    "20261207100000_remove_loksewa_add_career.sql",
+    "20261207110000_schedule_consistency.sql",
+    "20261207120000_harden_rls_auto_enable.sql"
+  ]
+}
