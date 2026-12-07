@@ -159,15 +159,23 @@ creating the schema in the shared project.
    # 1. Run supabase/history-reconciliation.sql in the SQL Editor (read-only).
    #    Each of the sixteen rows must report MISSING + a repair command.
 
-   # 2. Record the local timestamps. History rows only; no migration SQL runs.
+   # 2. Confirm the schema is already there (read-only): supabase/verify.sql
+
+   # 3. Record the local timestamps. History rows only; no migration SQL runs.
    supabase link --project-ref <your-project-ref>
-   supabase migration repair --status applied 20261204090000
-   #    … one command per version, printed by the script above
+   supabase migration repair --status applied 20261204090000 --remote
+   #    … one command per local version, printed by the script above
 
-   # 3. Confirm the sixteen are applied and only the three new files are pending.
-   supabase migration list --linked
+   # 4. Delete the legacy apply-timestamp rows. History rows only; no SQL runs.
+   #    Do this AFTER step 3: reverting first would briefly leave a migration
+   #    with no history row, and an interrupted run plus a push could re-run it.
+   supabase migration repair --status reverted 20261205110146 --remote
+   #    … one command per legacy version, printed by the script above
 
-   # 4. Apply only the pending migrations.
+   # 5. Confirm sixteen matched pairs, three pending, no remote-only rows.
+   supabase migration list --remote
+
+   # 6. Apply only the pending migrations.
    supabase db push --dry-run
    supabase db push
    ```

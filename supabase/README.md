@@ -124,6 +124,21 @@ cannot match the version. `supabase db push` compares timestamps only, so today 
 as unapplied and refuses with a history mismatch. **Do not work around it by re-running the SQL** — do
 not paste the files into the SQL Editor again, and do not hand-edit `schema_migrations`.
 
+Recording the local timestamps is only half the repair. The CLI compares `version` strings, so the
+sixteen legacy rows still match no file and `db push` keeps refusing with "remote versions not found
+locally". A clean history needs **two** repairs, and the order is deliberate:
+
+| # | Command | Effect |
+|---|---|---|
+| A | `supabase migration repair --status applied <local-version> --remote` | inserts one history row |
+| B | `supabase migration repair --status reverted <hosted-version> --remote` | deletes one history row |
+
+**A before B.** `--status reverted` deletes a row, so reverting first would open a window where a
+migration whose SQL is already in the hosted schema has no history row; if the sequence were interrupted
+there, an unaware `db push` would run that SQL a second time. Inserting first keeps the history a
+superset of the truth at every step — the worst intermediate state is the harmless "remote versions not
+found locally" error. Neither command runs migration SQL.
+
 The evidence lives in `supabase/migration-history.json` (local version → recorded hosted version for
 each of the sixteen, plus the three pending files). Two helpers read it:
 
@@ -134,30 +149,44 @@ node scripts/check-migration-history.mjs --commands
 ```
 
 ```sql
--- Read-only, in the Supabase SQL Editor: shows which local timestamps the CLI is
--- missing and prints the exact repair command for each row.
+-- Read-only, in the Supabase SQL Editor: prints the apply command for each of
+-- the sixteen local timestamps, the revert command for each of the sixteen
+-- legacy timestamps, any unexplained history row, and a final verdict.
 -- See supabase/history-reconciliation.sql
 ```
 
 ### Approved reconciliation procedure
 
-1. Run `supabase/history-reconciliation.sql` in the SQL Editor. Every one of the sixteen rows must say
-   `MISSING — repair required` with a `supabase migration repair --status applied <version>` command;
-   the second result must list exactly the sixteen legacy timestamp rows and nothing else. If either
-   result differs, stop: the mapping is stale.
-2. Link the CLI to the existing project (never a new one): `supabase link --project-ref erslwtzhdvvtpwjivqny`.
-3. Record the local timestamps — this writes *history rows only* and executes **no migration SQL**:
-   `supabase migration repair --status applied <version>` for each of the sixteen
-   (`node scripts/check-migration-history.mjs --commands` prints the full list in order).
-4. Verify: `supabase migration list --linked` shows the sixteen applied and the three pending
-   (`20261207100000`, `20261207110000`, `20261207120000`); nothing else is pending and nothing shows as
-   missing locally. A second run of `history-reconciliation.sql` must report `OK` for all sixteen.
-5. Review, then apply only the pending files: `supabase db push --dry-run`, then `supabase db push`, then
-   `node --env-file=.env.local scripts/verify-supabase.mjs` and `supabase/verify.sql`.
+1. Run `supabase/history-reconciliation.sql` in the SQL Editor. Result 1 must show all sixteen rows as
+   `MISSING — apply required` with an apply command; result 2 must show all sixteen legacy rows as
+   `PRESENT — revert required` with a revert command; result 3 must be **empty**. If any of that
+   differs, stop: the mapping is stale or the history contains something this repository cannot explain.
+2. Confirm the schema really is present before touching the history at all: run `supabase/verify.sql`
+   (and optionally `node --env-file=.env.local scripts/verify-supabase.mjs`). If a table, function or
+   constraint from an "applied" migration is missing, do not repair — investigate first.
+3. Link the CLI to the existing project (never a new one): `supabase link --project-ref erslwtzhdvvtpwjivqny`,
+   then take the baseline `supabase migration list --remote` (CLI v2: `--linked`). Expect sixteen
+   local-only rows, sixteen remote-only legacy rows and the three pending files.
+4. **A — record the local timestamps.** History rows only; **no migration SQL runs**:
+   `supabase migration repair --status applied <local-version> --remote` for each of the sixteen
+   (`node scripts/check-migration-history.mjs --commands` prints the full list in order). Re-run
+   `history-reconciliation.sql`: all sixteen must now say `OK`, the legacy rows still `PRESENT`.
+5. **B — delete the legacy apply-timestamp rows.** History rows only; **no migration SQL runs**:
+   `supabase migration repair --status reverted <legacy-version> --remote` for each of the sixteen.
+   This does not drop any object: the schema those migrations created stays exactly as it is; only the
+   mismatched history entries go away.
+6. Verify: `supabase migration list --remote` shows sixteen matched pairs, the three pending
+   (`20261207100000`, `20261207110000`, `20261207120000`) as local-only, and **no remote-only rows**.
+   `history-reconciliation.sql` must report `RECONCILED`.
+7. Review, then apply only the pending files: `supabase db push --dry-run` (it must list exactly those
+   three), then `supabase db push`, then `node --env-file=.env.local scripts/verify-supabase.mjs` and
+   `supabase/verify.sql` again.
 
-Steps 3–5 are database writes and are **explicitly authorised acts** (AGENTS.md §3.12); they have not
-been performed. The legacy timestamp rows stay in place: they are inert history, and deleting them would
-be an unauthorised rewrite of the hosted history.
+Steps 3–7 are database writes and are **explicitly authorised acts** (AGENTS.md §3.12); they have not
+been performed. Step 5 intentionally removes history rows — it is a deletion in
+`supabase_migrations.schema_migrations` only, the table is not data-bearing, and it is safe precisely
+because step 2 verified that every object those migrations create already exists in the hosted schema
+and because the SQL is preserved in this repository.
 
 ## Scheduling invariant: collection before delivery
 

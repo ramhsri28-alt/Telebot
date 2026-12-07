@@ -8,10 +8,12 @@
 // Why this exists: the first sixteen migrations were applied through the hosted
 // SQL Editor, so supabase_migrations.schema_migrations stores *apply timestamps*
 // (e.g. 20261205110146) instead of the local filename timestamps
-// (20261204090000_helpers). The Supabase CLI compares timestamps only, so every
-// file looks unapplied and `supabase db push` refuses with a history mismatch.
-// The mapping file records the evidence; this script proves the mapping still
-// covers exactly the files on disk and prints the reconciliation commands.
+// (20261204090000_helpers). The Supabase CLI compares version strings only, so
+// every local file looks unapplied AND the sixteen legacy rows match no file.
+// A clean history therefore needs both directions: insert the sixteen local
+// versions, then delete the sixteen legacy versions. This script proves the
+// recorded mapping still covers exactly the files on disk and prints both sets
+// of reconciliation commands.
 //
 // Usage:
 //   node scripts/check-migration-history.mjs            # check only
@@ -25,6 +27,8 @@ import { join } from "node:path";
 const ROOT = process.cwd();
 const MIGRATIONS_DIR = join(ROOT, "supabase", "migrations");
 const HISTORY_FILE = join(ROOT, "supabase", "migration-history.json");
+
+const TIMESTAMP = /^\d{14}$/;
 
 function fail(message) {
   console.error(`[migration-history] FAIL: ${message}`);
@@ -71,8 +75,10 @@ function main() {
 
   const versionsOnDisk = new Map(files.map((file) => [file.slice(0, 14), file]));
 
-  // 2. Every recorded applied migration still exists with the same filename.
+  // 2. Every recorded applied migration still exists with the same filename, and
+  //    carries a legacy hosted version that can be reverted unambiguously.
   const appliedVersions = new Set();
+  const hostedVersions = new Map();
   for (const entry of history.applied) {
     const file = versionsOnDisk.get(entry.version);
     if (!file) {
@@ -82,9 +88,27 @@ function main() {
     if (file !== entry.name) {
       failures.push(`recorded version ${entry.version} is '${entry.name}' but the file is '${file}'`);
     }
-    if (!entry.hostedVersion || !/^\d{14}$/.test(entry.hostedVersion)) {
-      failures.push(`recorded hostedVersion for ${entry.version} is not a 14-digit timestamp`);
+    if (!TIMESTAMP.test(entry.version)) {
+      failures.push(`recorded version '${entry.version}' is not a 14-digit timestamp`);
     }
+    if (!TIMESTAMP.test(entry.hostedVersion ?? "")) {
+      failures.push(`recorded hostedVersion for ${entry.version} is not a 14-digit timestamp`);
+      continue;
+    }
+    // A legacy row that collided with a local version would be inserted by the
+    // "applied" direction and deleted by the "reverted" direction.
+    if (versionsOnDisk.has(entry.hostedVersion)) {
+      failures.push(
+        `legacy hosted version ${entry.hostedVersion} is also a local filename version — mapping is ambiguous`,
+      );
+    }
+    const duplicate = hostedVersions.get(entry.hostedVersion);
+    if (duplicate) {
+      failures.push(
+        `legacy hosted version ${entry.hostedVersion} is recorded for both ${duplicate} and ${entry.version}`,
+      );
+    }
+    hostedVersions.set(entry.hostedVersion, entry.version);
     appliedVersions.add(entry.version);
   }
 
@@ -117,23 +141,47 @@ function main() {
     process.exit(1);
   }
 
-  ok(`${appliedVersions.size} applied (recorded) + ${pendingVersions.size} pending = ${files.length} local migrations`);
+  ok(
+    `${appliedVersions.size} applied (recorded) + ${pendingVersions.size} pending = ${files.length} local migrations`,
+  );
+  ok(`${hostedVersions.size} legacy hosted versions to revert after the sixteen are recorded`);
 
   if (process.argv.includes("--commands")) {
     console.log("");
-    console.log("# Run from the repository root, with the project linked:");
-    console.log("#   supabase link --project-ref " + (history.projectRef ?? "<project-ref>"));
+    console.log("# Run from the repository root. Written for Supabase CLI v3+; on CLI v2");
+    console.log("# replace --remote with --linked.");
+    console.log(`#   supabase link --project-ref ${history.projectRef ?? "<project-ref>"}`);
     console.log("#");
-    console.log("# Step 1 — mark the sixteen already-applied migrations under their LOCAL");
-    console.log("# timestamps. This only writes supabase_migrations rows; it runs no SQL.");
+    console.log("# History-only repairs: --status applied INSERTs a history row, --status");
+    console.log("# reverted DELETEs one. Neither executes migration SQL — the hosted schema");
+    console.log("# already contains it, which supabase/verify.sql and the audit confirm.");
+    console.log("#");
+    console.log("# ORDER: A (insert) before B (delete). Reverting first would briefly leave a");
+    console.log("# migration whose SQL is in the schema with no history row, so an interrupted");
+    console.log("# run plus a db push could re-run that SQL. Inserting first only ever leaves");
+    console.log("# extra rows, which db push reports as an error rather than re-running them.");
+    console.log("#");
+    console.log("# Step 0 — baseline. Expect sixteen local-only pending rows on the left and");
+    console.log("# sixteen remote-only legacy rows on the right:");
+    console.log("#   supabase migration list --remote");
+    console.log("#");
+    console.log("# Step A — record the sixteen local timestamps (inserts history rows only):");
     for (const entry of history.applied) {
-      console.log(`supabase migration repair --status applied ${entry.version}`);
+      console.log(`supabase migration repair --status applied ${entry.version} --remote`);
+    }
+    console.log("# Re-run supabase/history-reconciliation.sql: all sixteen rows must now say OK.");
+    console.log("#");
+    console.log("# Step B — delete the sixteen legacy apply-timestamp rows (deletes rows only):");
+    for (const entry of history.applied) {
+      console.log(`supabase migration repair --status reverted ${entry.hostedVersion} --remote`);
     }
     console.log("#");
-    console.log("# Step 2 — confirm the CLI now sees a clean history (no pending legacy rows):");
-    console.log("supabase migration list --linked");
+    console.log("# Step C — verify: sixteen matched pairs, three local-only pending, and no");
+    console.log("# remote-only rows left.");
+    console.log("#   supabase migration list --remote");
+    console.log("#   -- and supabase/history-reconciliation.sql must report RECONCILED");
     console.log("#");
-    console.log("# Step 3 — review, then apply only the pending migrations:");
+    console.log("# Step D — review, then apply only the pending migrations:");
     for (const name of history.pending) console.log(`#   ${name}`);
     console.log("supabase db push --dry-run");
     console.log("supabase db push");

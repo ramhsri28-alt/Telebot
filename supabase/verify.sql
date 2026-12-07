@@ -113,6 +113,8 @@ from pg_proc p
 where p.oid = to_regprocedure('public.rls_auto_enable()');
 
 -- 12. Hosted migration history vs this repository. Run supabase/history-reconciliation.sql
---     for the per-file mapping and the exact `supabase migration repair` commands;
---     this query only summarises it.
+--     for the per-file mapping and the exact `supabase migration repair` commands
+--     (applied for the sixteen local timestamps, then reverted for the sixteen
+--     legacy apply timestamps); this query only counts the recorded rows.
+--     Before `db push` the count is 16; afterwards it is 19.
 select count(*) as recorded_versions from supabase_migrations.schema_migrations;

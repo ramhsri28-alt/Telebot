@@ -10,6 +10,11 @@ import { describe, expect, it } from "vitest";
  * without updating that file, `supabase migration list` can no longer be made to
  * agree with the hosted project — this test fails first (and
  * scripts/check-migration-history.mjs reports the same thing offline).
+ *
+ * A clean history needs both repair directions: the sixteen local timestamps are
+ * inserted and the sixteen legacy apply-timestamp rows are deleted. The CLI
+ * compares version strings only, so recording the local versions alone leaves the
+ * legacy rows behind and `supabase db push` still refuses.
  */
 
 const MIGRATIONS_DIR = join(process.cwd(), "supabase", "migrations");
@@ -50,6 +55,17 @@ describe("migration history reconciliation", () => {
     }
   });
 
+  it("records a distinct legacy version that is never also a local filename version", () => {
+    const { applied } = history();
+    const localVersions = new Set(applied.map((entry) => entry.version));
+    const hostedVersions = applied.map((entry) => entry.hostedVersion);
+
+    expect(new Set(hostedVersions).size).toBe(hostedVersions.length);
+    for (const hostedVersion of hostedVersions) {
+      expect(localVersions.has(hostedVersion)).toBe(false);
+    }
+  });
+
   it("lists only the new migrations as pending", () => {
     expect(history().pending).toEqual([
       "20261207100000_remove_loksewa_add_career.sql",
@@ -58,13 +74,30 @@ describe("migration history reconciliation", () => {
     ]);
   });
 
-  it("ships the read-only reconciliation query and the offline checker", () => {
+  it("ships both repair directions in the read-only reconciliation query", () => {
     const sql = readFileSync(join(process.cwd(), "supabase", "history-reconciliation.sql"), "utf8");
     for (const entry of history().applied) {
-      expect(sql).toContain(`('${entry.version}', '${entry.name.replace(/\.sql$/, "")}')`);
+      // Direction A: local version recorded as applied.
+      expect(sql).toContain(
+        `('${entry.version}', '${entry.name.replace(/\.sql$/, "")}', '${entry.hostedVersion}')`,
+      );
+      // Direction B: legacy hosted version reverted afterwards.
+      expect(sql).toContain(`('${entry.hostedVersion}', '${entry.version}')`);
     }
+    expect(sql).toContain("supabase migration repair --status applied");
+    expect(sql).toContain("supabase migration repair --status reverted");
+    expect(sql).toContain("RECONCILED");
+  });
+
+  it("ships the offline checker with both command lists and the ordering rule", () => {
     const script = readFileSync(join(process.cwd(), "scripts", "check-migration-history.mjs"), "utf8");
     expect(script).toContain("migration-history.json");
     expect(script).toContain("supabase migration repair --status applied");
+    expect(script).toContain("supabase migration repair --status reverted");
+    expect(script).toContain("--remote");
+    // Insert before delete: reverting first could lose the record of applied SQL.
+    expect(script.indexOf("--status applied ${entry.version}")).toBeLessThan(
+      script.indexOf("--status reverted ${entry.hostedVersion}"),
+    );
   });
 });
