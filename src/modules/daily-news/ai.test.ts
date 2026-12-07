@@ -93,7 +93,6 @@ const TRANSLATION: NewsAiResponse = {
   summary_en: "Parliament passed the budget on Friday.",
   summary_ne: "संसदले शुक्रबार बजेट पारित गरेको छ।",
   category: "nepal",
-  loksewa_relevance: "Lok Sewa syllabus: Economics and development (budget).",
 };
 
 describe("enrichNewsWithAi — successful response", () => {
@@ -336,7 +335,6 @@ describe("newsAiResponseSchema", () => {
         summary_en: null,
         summary_ne: null,
         category: null,
-        loksewa_relevance: null,
       }).success,
     ).toBe(false);
 
@@ -346,7 +344,6 @@ describe("newsAiResponseSchema", () => {
         summary_en: "",
         summary_ne: null,
         category: "world",
-        loksewa_relevance: null,
       }).success,
     ).toBe(true);
   });
@@ -357,12 +354,12 @@ describe("newsAiResponseSchema", () => {
     ).toBe(false);
   });
 
-  it("caps summary and Loksewa note lengths", () => {
+  it("caps summary lengths", () => {
     expect(
       newsAiResponseSchema.safeParse({ headline_en: "H", summary_en: "x".repeat(401) }).success,
     ).toBe(false);
     expect(
-      newsAiResponseSchema.safeParse({ headline_en: "H", loksewa_relevance: "x".repeat(301) })
+      newsAiResponseSchema.safeParse({ headline_en: "H", summary_en: "x".repeat(401) })
         .success,
     ).toBe(false);
   });

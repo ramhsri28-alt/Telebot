@@ -11,7 +11,7 @@ Status: **implemented (Stage 2).** Schema: `supabase/migrations/`, design: `docs
 | `supabase-query-client.ts` | PostgREST adapter. The only file that knows Supabase exists. |
 | `schema.ts` | Zod row schemas + parsed row types (`ItemRow`, `RunRow`, `DeliveryRow`, …). Every row is `unknown` until parsed here. |
 | `delivery-state.ts` | Pure readiness/lease/delivery policy (`runReadiness`, `canDeliverNow`). |
-| `repositories/*.ts` | `itemsRepo`, `itemModulesRepo`, `sourcesRepo`, `runsRepo`, `deliveriesRepo`, `subscriptionsRepo`, `loksewaRepo`, `aiUsageRepo`. |
+| `repositories/*.ts` | `itemsRepo`, `itemModulesRepo`, `sourcesRepo`, `runsRepo`, `deliveriesRepo`, `subscriptionsRepo`, `careerRepo`, `aiUsageRepo`. |
 | `testing/fake-query-client.ts` | Test double for the port (table defaults + the two RPCs). |
 
 ## Rules
@@ -19,8 +19,7 @@ Status: **implemented (Stage 2).** Schema: `supabase/migrations/`, design: `docs
 - Repositories take an injected `QueryClient`, so behaviour is tested without a database.
 - Parameterised queries only. No string-built SQL. No unbounded read.
 - All writes are **upserts keyed by the natural key** (`items.url_hash`, `(item_id, module)`,
-  `runs (module, run_key)`, `deliveries (chat_id, module, run_key)`,
-  `loksewa_reviews (chat_id, question_id)`).
+  `runs (module, run_key)`, `deliveries (chat_id, module, run_key)`).
 - Every read that returns user-scoped data filters by `chat_id` explicitly; RLS is defence in depth, not
   a substitute for scoping.
 - `runs.status = partial` cannot be written without a `degradation_notice`, and a delivery cannot be

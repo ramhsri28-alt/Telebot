@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
+import { syncAutomationSchedules } from "@/core/scheduling/automation-schedules";
 import { planDelivery } from "@/core/scheduling/delivery-plan";
 import { verifyCronAuth } from "@/core/scheduling/cron-auth";
 import { createLogger } from "@/core/scheduling/logger";
@@ -10,6 +11,7 @@ import { loadOwnerSettings, settingsDefaultsFromConfig } from "@/core/settings";
 import { createTelegramClient } from "@/core/telegram/client";
 import { deliverBriefing, resolveRecipients } from "@/core/telegram/deliver";
 import { parseOwnerChatId } from "@/core/telegram/verify";
+import { MODULE_IDS, type ModuleId } from "@/shared/types/modules";
 import { nepalRunKey } from "@/shared/utils/nepal-time";
 
 export const runtime = "nodejs";
@@ -17,27 +19,17 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Delivery sweeper.
+ * Delivery sweeper for every enabled module.
  *
- * Self-sufficient: it never assumes a collection job ran before it. It asks the
- * database whether today's run is ready (`ok`/`partial`), claims each chat's
- * delivery row for the due slot, sends, then records the outcome.
+ * It does not collect and it does not assume collection order. Each module is
+ * gated by its own `runs` row and claimed separately in `deliveries`, so:
+ *   - news can be delivered after a later collection or by this sweep alone;
+ *   - a career failure cannot suppress an earning message;
+ *   - a duplicate fire sends nothing twice.
  *
- * Timing is the owner's, not the cron's: `planDelivery` decides from the saved
- * settings whether a configured Nepal-time slot is due, which slot it is, and
- * whether notifications are on. Firing this route repeatedly is a no-op outside a
- * due slot, and the per-slot claim makes a second fire inside the same slot a
- * no-op too.
- *
- * Scheduling note: Vercel Hobby crons run **once per expression per day**, so
- * arbitrary delivery times need an external scheduler calling this route (see
- * README "Production scheduling"). This route is written for that: it is cheap,
- * authenticated, idempotent and safe to call every few minutes.
- *
- * Response codes are part of the contract:
- *   200 — settled (sent, or nothing to do yet: schedule not due / notifications off);
- *   409 — today's run is not ready yet (missing / running / failed);
- *   401/503 — authorisation or configuration problems.
+ * The first deployment has no dynamic schedules. This route also reconciles the
+ * Vercel collection schedules when OIDC is available, so a first delivery fire
+ * bootstraps the next day's collection jobs. Outside Vercel that sync is a no-op.
  */
 export async function GET(request: Request) {
   const config = getConfigResult();
@@ -83,6 +75,24 @@ export async function GET(request: Request) {
     );
   }
 
+  const scheduleSync = await syncAutomationSchedules({
+    earning: {
+      enabled: settings.data.earningCollectionEnabled,
+      time: settings.data.earningCollectionTime,
+    },
+    career: {
+      enabled: settings.data.careerCollectionEnabled,
+      time: settings.data.careerCollectionTime,
+    },
+    news: {
+      enabled: settings.data.newsCollectionEnabled,
+      time: settings.data.newsCollectionTime,
+    },
+  });
+  if (!scheduleSync.ok) {
+    logger.warn({ warnings: scheduleSync.warnings }, "deliver_schedule_sync_failed");
+  }
+
   const plan = planDelivery(now, {
     notificationsEnabled: settings.data.notificationsEnabled,
     deliveriesPerDay: settings.data.deliveriesPerDay,
@@ -91,7 +101,7 @@ export async function GET(request: Request) {
 
   if (plan.action === "disabled") {
     return NextResponse.json(
-      { ok: true, delivered: false, runKey, reason: plan.reason },
+      { ok: true, delivered: false, runKey, reason: plan.reason, scheduleSync },
       { status: 200, headers: { "cache-control": "no-store" } },
     );
   }
@@ -105,6 +115,7 @@ export async function GET(request: Request) {
         reason: "before_delivery_time",
         nextTime: plan.nextTime,
         waitMinutes: plan.waitMinutes,
+        scheduleSync,
       },
       { status: 200, headers: { "cache-control": "no-store" } },
     );
@@ -118,62 +129,80 @@ export async function GET(request: Request) {
   }
 
   const ownerChatId = parseOwnerChatId(config.config.TELEGRAM_OWNER_CHAT_ID);
-
-  const recipients = await resolveRecipients(db.data, { module: "earning", ownerChatId });
-  if (!recipients.ok) {
-    logger.error({ code: recipients.error.code }, "deliver_recipients_failed");
-    return NextResponse.json(
-      { ok: false, error: "recipients_unavailable", runKey },
-      { status: 500, headers: { "cache-control": "no-store" } },
-    );
-  }
-
-  const outcome = await deliverBriefing({
-    db: db.data,
-    telegram: createTelegramClient({ token: config.config.TELEGRAM_BOT_TOKEN, logger }),
-    module: "earning",
-    runKey,
-    now,
-    recipients: recipients.data,
-    leaseOwner: `cron-deliver:${randomUUID()}`,
-    slot: plan.slot,
+  const telegram = createTelegramClient({
+    token: config.config.TELEGRAM_BOT_TOKEN,
     logger,
   });
 
-  if (!outcome.ok) {
-    logger.error({ code: outcome.error.code }, "deliver_failed");
-    return NextResponse.json(
-      { ok: false, error: "delivery_failed", runKey, code: outcome.error.code },
-      { status: 500, headers: { "cache-control": "no-store" } },
-    );
+  const enabled: Record<ModuleId, boolean> = {
+    earning: settings.data.earningCollectionEnabled,
+    career: settings.data.careerCollectionEnabled,
+    news: settings.data.newsCollectionEnabled,
+  };
+
+  const results: Array<Record<string, unknown>> = [];
+
+  for (const moduleId of MODULE_IDS) {
+    if (!enabled[moduleId]) {
+      results.push({ module: moduleId, skipped: "module_disabled" });
+      continue;
+    }
+
+    const recipients = await resolveRecipients(db.data, { module: moduleId, ownerChatId });
+    if (!recipients.ok) {
+      logger.error({ code: recipients.error.code, module: moduleId }, "deliver_recipients_failed");
+      results.push({ module: moduleId, ok: false, error: "recipients_unavailable" });
+      continue;
+    }
+
+    const outcome = await deliverBriefing({
+      db: db.data,
+      telegram,
+      module: moduleId,
+      runKey,
+      now,
+      recipients: recipients.data,
+      leaseOwner: `cron-deliver:${moduleId}:${randomUUID()}`,
+      slot: plan.slot,
+      logger,
+    });
+
+    if (!outcome.ok) {
+      logger.error({ code: outcome.error.code, module: moduleId }, "deliver_module_failed");
+      results.push({ module: moduleId, ok: false, error: "delivery_failed", code: outcome.error.code });
+      continue;
+    }
+
+    const data = outcome.data;
+    results.push({
+      module: moduleId,
+      ok: true,
+      readiness: data.readiness,
+      runStatus: data.runStatus,
+      items: data.itemCount,
+      recipients: recipients.data.length,
+      sent: data.sent.length,
+      skipped: data.skipped.length,
+      failed: data.failed.length,
+      recoveredLeases: data.recoveredLeases,
+    });
   }
 
-  const data = outcome.data;
-  const settled = data.readiness === "ready";
+  const settled = results.every((result) => result.skipped !== undefined || result.ok === true);
 
   return NextResponse.json(
     {
       ok: settled,
       runKey,
-      module: data.module,
       slot: plan.slot,
       scheduledTime: plan.scheduledTime,
       lateMinutes: plan.lateMinutes,
-      runStatus: data.runStatus,
-      readiness: data.readiness,
-      items: data.itemCount,
-      recipients: recipients.data.length,
-      recoveredLeases: data.recoveredLeases,
-      sent: data.sent.length,
-      skipped: data.skipped,
-      failed: data.failed,
+      scheduleSync,
+      modules: results,
       ...(settled
         ? {}
-        : {
-            message:
-              "Today's briefing is held until the earning run finishes as ok or partial. Nothing was sent.",
-          }),
+        : { message: "One or more modules could not be delivered; successful modules were kept." }),
     },
-    { status: settled ? 200 : 409, headers: { "cache-control": "no-store" } },
+    { status: settled ? 200 : 500, headers: { "cache-control": "no-store" } },
   );
 }

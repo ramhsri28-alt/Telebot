@@ -2,7 +2,7 @@
   "name": "personal-opportunity-finder",
   "version": "0.1.0",
   "private": true,
-  "description": "Daily opportunity, news and Nayab Subba Lok Sewa digest delivered over Telegram.",
+  "description": "Daily earning, career and news digest delivered over Telegram.",
   "engines": {
     "node": ">=20.9.0"
   },

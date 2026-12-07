@@ -15,9 +15,9 @@ Approved plan: `docs/DAILY-NEWS-PLAN.md`.
 |---|---|---|
 | 8.1 — Schema | `supabase/migrations/20261206090000_news_details.sql`, `src/core/db/repositories/news.ts` (+ `news.test.ts`), `src/core/db/schema.ts`, `src/core/db/index.ts` | Additive `news_details` table (1:1 with `items`, RLS on, service-role grant) plus repository helpers for details, clusters and briefs. Migration tests prove RLS/grants/category/URL constraints and PGlite idempotency. |
 | 8.2 — Contract + collect | `contract.ts` (+ `contract.test.ts`), `sources.ts`, `collect.ts` (+ `collect.test.ts`), `testing/fixtures.ts` | Zod schemas and invariants for a raw news item, 21 declarative RSS/Atom feeds, and collection that reuses the shared `http`/`robots`/feed parser. |
-| 8.3 — Enrich | `enrich.ts` (+ `enrich.test.ts`), `testing/enrich-fixtures.ts` | URL-hash dedupe, story clustering, category classification, language detection, deterministic summaries, Lok Sewa relevance and a deterministic score. No AI. |
+| 8.3 — Enrich | `enrich.ts` (+ `enrich.test.ts`), `testing/enrich-fixtures.ts` | URL-hash dedupe, story clustering, category classification, language detection, deterministic summaries and a deterministic score. No AI. |
 | 8.4 — Persist | `persist.ts` (+ `persist.test.ts`) | Validates every record, dedupes by `url_hash`, writes `items` → `news_details` → `item_modules` → `news_clusters` → `items.cluster_id` links → `news_briefs`. Idempotent; partial database failures are reported, not thrown. |
-| 8.5 — Optional AI | `ai.ts` (+ `ai.test.ts`), `ai-prompt.ts` (+ `ai-prompt.test.ts`), `src/core/ai-gateway/**`, `supabase/migrations/20261206091000_news_details_ai.sql`, `supabase/migrations/20261206092000_ai_usage_reservation.sql` | One shared gateway (OpenAI-compatible adapter, configurable endpoint/model/timeout, bounded retries, one-hop fallback, `ai_usage` budget ledger). The news module asks it for an English and a Nepali headline, two summaries, a second-opinion category and a Lok Sewa note for each cluster lead. Everything lands in separate `*_ai` columns with provider/model/prompt-version provenance; the source columns are never rewritten. AI disabled, missing key, timeout, rate limit, invalid JSON or invalid schema all fall back to the deterministic digest and never block collection or persistence. |
+| 8.5 — Optional AI | `ai.ts` (+ `ai.test.ts`), `ai-prompt.ts` (+ `ai-prompt.test.ts`), `src/core/ai-gateway/**`, `supabase/migrations/20261206091000_news_details_ai.sql`, `supabase/migrations/20261206092000_ai_usage_reservation.sql` | One shared gateway (OpenAI-compatible adapter, configurable endpoint/model/timeout, bounded retries, one-hop fallback, `ai_usage` budget ledger). The news module asks it for an English and a Nepali headline, two summaries, and a second-opinion category for each cluster lead. Everything lands in separate `*_ai` columns with provider/model/prompt-version provenance; the source columns are never rewritten. AI disabled, missing key, timeout, rate limit, invalid JSON or invalid schema all fall back to the deterministic digest and never block collection or persistence. |
 
 ## AI enrichment (Stage 8.5)
 
@@ -35,14 +35,14 @@ Approved plan: `docs/DAILY-NEWS-PLAN.md`.
 - **The budget is strict.** Each call reserves a slot atomically (`reserve_ai_attempt()`); if the ledger
   cannot reserve, the item simply gets no overlay instead of the cap being overrun. Failing to reserve is
   a fallback, never a failed run.
-- **What it may return.** Two headlines, two summaries, a category, a Lok Sewa note — all nullable,
+- **What it may return.** Two headlines, two summaries and a category — all nullable,
   with no field for a URL, publisher, date or quotation, so invented metadata cannot be stored.
 - **Local checks after the schema.** A URL the source did not supply discards the answer; a "Nepali"
   field that is not Devanagari is dropped; summaries are dropped when the outlet published no
   description; a "translation" identical to the original is dropped; if no headline survives, there is
   no overlay.
 - **Storage.** `news_details.headline_en_ai` / `headline_ne_ai` / `summary_en_ai` / `summary_ne_ai` /
-  `category_ai` / `loksewa_relevance_ai`, with `ai_enriched`, `ai_provider`, `ai_model` and
+  `category_ai`, with `ai_enriched`, `ai_provider`, `ai_model` and
   `ai_prompt_version`. The digest snapshot in `news_briefs.payload.clusters[].ai` mirrors it.
 - **Provenance is enforced by SQL**, not only by code: `ai_enriched = true` requires a provider, a model
   and at least one AI text field. A re-run without AI clears the overlay, so the flag always describes
@@ -78,7 +78,7 @@ Curated daily digest: Nepal / World / Technology & Opportunity.
 ## Boundary
 
 This module imports only `src/core/*` and `src/shared/*`; it never imports another module, and the
-earning, career and Lok Sewa modules are untouched by it.
+earning and career modules are untouched by it.
 
 ## Output
 

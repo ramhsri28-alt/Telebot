@@ -4,7 +4,7 @@ import { handleCallback } from "@vercel/queue";
 import type { ScheduleQueueMessage } from "@vercel/schedules";
 
 type AutomationPayload = {
-  module?: "earning" | "news";
+  module?: "earning" | "career" | "news";
   kind?: string;
 };
 
@@ -15,9 +15,13 @@ export const POST = handleCallback<ScheduleQueueMessage<AutomationPayload>>(
   async (message) => {
     const moduleName =
       message.payload?.module ??
-      (message.name.includes("news") ? "news" : "earning");
+      (message.name.includes("career")
+        ? "career"
+        : message.name.includes("news")
+          ? "news"
+          : "earning");
 
-    if (moduleName !== "earning" && moduleName !== "news") {
+    if (moduleName !== "earning" && moduleName !== "career" && moduleName !== "news") {
       throw new Error(`unknown_automation_module:${moduleName}`);
     }
 
@@ -26,13 +30,14 @@ export const POST = handleCallback<ScheduleQueueMessage<AutomationPayload>>(
       throw new Error("cron_not_configured");
     }
 
-    const routePath =
-      moduleName === "earning" ? "/api/cron/earning" : "/api/cron/news";
+    const routePath = `/api/cron/${moduleName}`;
 
     const { GET } =
       moduleName === "earning"
         ? await import("@/app/api/cron/earning/route")
-        : await import("@/app/api/cron/news/route");
+        : moduleName === "career"
+          ? await import("@/app/api/cron/career/route")
+          : await import("@/app/api/cron/news/route");
 
     const request = new Request(`http://internal${routePath}`, {
       headers: { authorization: `Bearer ${secret}` },

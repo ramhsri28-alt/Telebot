@@ -369,3 +369,96 @@ describe("recipient selection", () => {
     expect(recipients).toEqual([7, OWNER]);
   });
 });
+
+describe("multi-module delivery", () => {
+  it("delivers a news digest later in the day than its collection run", async () => {
+    const itemId = uuid();
+    const fake = createFakeQueryClient(
+      {
+        runs: [runRow({ module: "news", items_new: 1, sources_ok: 2 })],
+        news_briefs: [
+          {
+            id: uuid(),
+            module: "news",
+            digest_date: RUN_KEY,
+            created_at: "2026-12-05T01:20:00.000Z",
+            updated_at: "2026-12-05T01:20:00.000Z",
+            payload: {
+              clusters: [
+                {
+                  headline: "Nepal parliament passes the annual budget",
+                  publisher: "Kantipur",
+                  sourceUrl: "https://example.com/news/budget",
+                  publishedAt: "2026-12-05T06:00:00.000Z",
+                },
+              ],
+            },
+            item_ids: [itemId],
+          },
+        ],
+        deliveries: [],
+      },
+      { now: () => TEST_NOW },
+    );
+    const telegram = scriptedTelegram();
+
+    // Collection finished at 01:15 UTC; this delivery fire is hours later.
+    const outcome = await deliverBriefing({
+      db: fake.client,
+      telegram: telegram.client,
+      module: "news",
+      runKey: RUN_KEY,
+      now: new Date(TEST_NOW.getTime() + 4 * 60 * 60 * 1000),
+      recipients: [OWNER],
+      leaseOwner: "sweeper:news",
+    });
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.data.readiness).toBe("ready");
+    expect(outcome.data.sent).toHaveLength(1);
+    expect(telegram.sent[0]?.text).toContain("Nepal parliament passes the annual budget");
+    expect(fake.rows("deliveries")[0]).toMatchObject({ module: "news", status: "sent" });
+  });
+
+  it("keeps modules independent: a missing news brief does not consume the earning delivery", async () => {
+    const fake = createFakeQueryClient(
+      {
+        runs: [
+          runRow({ module: "news", items_new: 1 }),
+          runRow({ module: "earning", items_new: 2 }),
+        ],
+        items: opportunities(2).items,
+        item_modules: opportunities(2).memberships,
+        news_briefs: [],
+        deliveries: [],
+      },
+      { now: () => TEST_NOW },
+    );
+    const telegram = scriptedTelegram();
+
+    const news = await deliverBriefing({
+      db: fake.client,
+      telegram: telegram.client,
+      module: "news",
+      runKey: RUN_KEY,
+      now: TEST_NOW,
+      recipients: [OWNER],
+      leaseOwner: "sweeper:news",
+    });
+    expect(news.ok && news.data.readiness).toBe("notice_missing");
+    expect(telegram.sent).toHaveLength(0);
+
+    const earning = await deliverBriefing({
+      db: fake.client,
+      telegram: telegram.client,
+      module: "earning",
+      runKey: RUN_KEY,
+      now: TEST_NOW,
+      recipients: [OWNER],
+      leaseOwner: "sweeper:earning",
+    });
+    expect(earning.ok && earning.data.sent).toHaveLength(1);
+    expect(telegram.sent).toHaveLength(1);
+  });
+});

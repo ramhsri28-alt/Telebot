@@ -55,8 +55,8 @@ describe("Nepal-time scheduling", () => {
 
     const clock = nepalClock(cronUtcInstant(deliver?.schedule ?? "", "2026-12-05"));
     expect(clock.day).toBe("2026-12-05");
-    expect(clock.hour).toBe(7);
-    expect(clock.minute).toBe(30);
+    expect(clock.hour).toBe(6);
+    expect(clock.minute).toBe(0);
   });
 
   it("keys the run to the Nepal date, not the UTC date", () => {

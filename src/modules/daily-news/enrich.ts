@@ -21,15 +21,12 @@ import { NEWS_CATEGORY_ORDER, rawNewsItemSchema, type RawNewsItem } from "./cont
  *   - two stories are merged only on strong evidence: similar titles, a shared
  *     distinctive word, no conflicting figures and publication dates within two
  *     days. Common words alone are never enough;
- *   - Loksewa relevance is `null` unless a syllabus keyword appears in the
- *     headline of a Nepal story. A passing mention is not relevance.
  */
 
 export const NEWS_CLUSTER_SIMILARITY = 0.6;
 export const NEWS_CLUSTER_CONTAINMENT = 0.85;
 export const NEWS_STORY_DATE_GAP_MS = 48 * 60 * 60 * 1000;
 export const NEWS_RECENCY_HALF_LIFE_MS = 12 * 60 * 60 * 1000;
-export const MAX_LOKSEWA_NOTE_LENGTH = 300;
 
 const MIN_CLUSTER_TOKENS = 2;
 const MAX_TITLE_TOKENS_FOR_SPECIFICITY = 8;
@@ -430,159 +427,6 @@ export function classifyNewsCategory(input: ClassifyInput): NewsCategory {
   return input.categoryHint ?? "world";
 }
 
-type LoksewaTopic = {
-  key: string;
-  label: string;
-  keywords: readonly string[];
-};
-
-/** Syllabus topics a Nepali headline can genuinely support. */
-const LOKSEWA_TOPICS: readonly LoksewaTopic[] = [
-  {
-    key: "constitution",
-    label: "Constitution and law",
-    keywords: [
-      "constitution",
-      "constitutional",
-      "fundamental rights",
-      "संविधान",
-      "संवैधानिक",
-      "मौलिक हक",
-    ],
-  },
-  {
-    key: "public_administration",
-    label: "Public administration",
-    keywords: [
-      "civil service",
-      "public administration",
-      "lok sewa",
-      "loksewa",
-      "निजामती",
-      "लोकसेवा",
-      "सार्वजनिक प्रशासन",
-      "कर्मचारी समायोजन",
-    ],
-  },
-  {
-    key: "current_affairs_nepal",
-    label: "Nepal current affairs",
-    keywords: [
-      "parliament",
-      "supreme court",
-      "election commission",
-      "prime minister",
-      "president",
-      "संसद",
-      "सर्वोच्च अदालत",
-      "निर्वाचन आयोग",
-      "प्रधानमन्त्री",
-      "राष्ट्रपति",
-      "मन्त्रिपरिषद्",
-    ],
-  },
-  {
-    key: "economics",
-    label: "Economics and development",
-    keywords: [
-      "budget",
-      "monetary policy",
-      "inflation",
-      "gdp",
-      "remittance",
-      "foreign exchange reserves",
-      "बजेट",
-      "मौद्रिक नीति",
-      "मुद्रास्फीति",
-      "रेमिट्यान्स",
-      "विदेशी मुद्रा सञ्चिति",
-      "कुल गार्हस्थ्य उत्पादन",
-    ],
-  },
-  {
-    key: "international_affairs",
-    label: "International affairs",
-    keywords: [
-      "treaty",
-      "united nations",
-      "border agreement",
-      "diplomatic",
-      "सन्धि",
-      "संयुक्त राष्ट्रसंघ",
-      "सीमा समझदारी",
-      "कूटनीतिक",
-    ],
-  },
-  {
-    key: "science_technology",
-    label: "Science and technology",
-    keywords: [
-      "satellite",
-      "space mission",
-      "nuclear",
-      "vaccine",
-      "उपग्रह",
-      "अन्तरिक्ष",
-      "आणविक",
-      "खोप",
-    ],
-  },
-];
-
-const NEPAL_CONTEXT_TERMS: readonly string[] = [
-  "nepal",
-  "nepali",
-  "kathmandu",
-  "pokhara",
-  "lalitpur",
-  "bhaktapur",
-  "नेपाल",
-  "नेपाली",
-  "काठमाडौं",
-  "काठमाडौँ",
-  "पोखरा",
-  "ललितपुर",
-  "भक्तपुर",
-];
-
-export type LoksewaInput = {
-  title: string;
-  summary?: string | null;
-  category: NewsCategory;
-};
-
-/**
- * Conservative Loksewa relevance.
- *
- * An item qualifies only when (a) the story is about Nepal — by section or by an
- * explicit Nepal place name — and (b) a syllabus keyword appears in the
- * headline itself. The returned note names the syllabus topic and quotes the
- * matched keyword, so it is traceable to the headline and states no fact of its
- * own. Everything else returns `null`: no padding, no "might be useful" note.
- */
-export function loksewaRelevance(input: LoksewaInput): string | null {
-  const title = collapseWhitespace(input.title);
-  if (title.length === 0) return null;
-
-  const context = `${title} ${collapseWhitespace(input.summary ?? "")}`;
-  const isNepalStory =
-    input.category === "nepal" ||
-    NEPAL_CONTEXT_TERMS.some((term) => containsTerm(context, term));
-  if (!isNepalStory) return null;
-
-  for (const topic of LOKSEWA_TOPICS) {
-    const keyword = topic.keywords.find((term) => containsTerm(title, term));
-    if (!keyword) continue;
-
-    const note = `Lok Sewa syllabus: ${topic.label} (headline mentions "${keyword}").`;
-    return note.length > MAX_LOKSEWA_NOTE_LENGTH
-      ? `${note.slice(0, MAX_LOKSEWA_NOTE_LENGTH - 1)}…`
-      : note;
-  }
-
-  return null;
-}
-
 export type NewsScoreBreakdown = {
   trust: number;
   recency: number;
@@ -687,7 +531,6 @@ export type EnrichedNewsRecord = {
   canonicalUrl: string;
   urlHash: string;
   publishedAt: string | null;
-  loksewaRelevance: string | null;
   trust: number;
   score: number;
   scoreBreakdown: NewsScoreBreakdown;
@@ -971,11 +814,6 @@ export function enrichNews(input: EnrichNewsInput): EnrichNewsOutcome {
         canonicalUrl: member.canonicalUrl,
         urlHash: member.urlHash,
         publishedAt: member.publishedAt,
-        loksewaRelevance: loksewaRelevance({
-          title: member.title,
-          summary: member.summary,
-          category,
-        }),
         trust: member.trust,
         score: scored.score,
         scoreBreakdown: scored.breakdown,

@@ -21,6 +21,8 @@ export type OwnerSettings = {
   /** Automation collection schedules controlled from the dashboard. */
   earningCollectionEnabled: boolean;
   earningCollectionTime: string;
+  careerCollectionEnabled: boolean;
+  careerCollectionTime: string;
   newsCollectionEnabled: boolean;
   newsCollectionTime: string;
 };

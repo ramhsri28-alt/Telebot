@@ -1,31 +1,38 @@
-# Module — Career-building opportunities (`career`)
+# Career opportunities
 
-**Question it answers:** *What can move my career forward?*
+Implemented pipeline: `sources → collect → enrich → persist → deliver`, plus `/api/cron/career`.
 
-Status: **not implemented** (planned: Stage 6).
+| File | Responsibility |
+|---|---|
+| `contract.ts` | Source, raw item, enriched item, run outcome and `career_opportunities` detail schema |
+| `sources.ts` | Declarative real sources: Opportunities for Youth, Opportunities Corners, Scholarship Positions, ReliefWeb jobs, NGO Jobs Nepal, Remotive and Remote OK internship APIs, and the Public Service Commission vacancy page |
+| `collect.ts` | One guarded fetch per source, robots where required, conditional requests, shared RSS/JSON/HTML parsers |
+| `enrich.ts` | Type classification, deadline extraction, cost classification, age/country/payment evidence, dedupe, rejection rules and ranking |
+| `persist.ts` | Idempotent upserts into `items`, `career_opportunities` and `item_modules` |
+| `deliver.ts` | Shared Telegram delivery state machine with `module: "career"` |
+| `index.ts` | `runCareerModule` — stale-run recovery, catch-up, run row, source health and optional delivery |
 
-## Scope
+## Eligibility
 
-Internships, scholarships, fellowships, conferences and CFPs, workshops, volunteering, open-source
-programmes, and public-service vacancy notices (Nepal).
+The same three hard gates are used: age, country and payment.
 
-## Distinctions that matter
+- An explicit **18+** or higher age rule excludes the 17-year-old owner. A guardian-permitted listing is
+  accepted only when the posting says guardians are allowed.
+- Country exclusions (US-only, EU-only, and so on) exclude the listing. Worldwide, Nepal and globally
+  remote scopes pass; an unstated scope is **needs confirmation**.
+- A **free** scholarship, volunteer role or training has no payout, so `paymentNotApplicable` passes the
+  payment gate. A paid or stipend listing without a stated payout route remains **needs confirmation**.
+- Career briefings may include `needs_confirmation` items, labelled "Needs confirmation" with the reason.
+  They are never presented as confirmed eligibility, and `ineligible` items are not delivered.
 
-- `cost_type`: `free` | `paid` | `stipend` — a paid programme is **flagged**, never ranked as if free.
-- `opportunity_type` is explicit; a "conference" is not silently treated as a "job".
-- Official/government notices rank above portal re-posts of the same notice.
+## Rejections
 
-## Output
+Listings are stored for audit but excluded from delivery when they are expired, require an application or
+registration fee, or show MLM/pyramid/guaranteed-return/crypto-yield/fake-job language. Paid internships
+remain in Career; they are not moved to Earnings.
 
-5–10 ranked items per day with type, organisation, eligibility summary, deadline, cost type, and a
-one-line *why this matters*.
+## Boundaries and honesty
 
-## Fields (detail table `career_opportunities`)
-
-`opportunity_type, organisation, eligibility, deadline, cost_type, is_remote, location`
-
-## Notes
-
-- Eligibility is summarised from the notice, never inferred.
-- Deadlines stated in Bikram Sambat keep both the BS text and the converted AD date, flagged
-  `deadline_source: "converted"`.
+This module imports only `src/core/*` and `src/shared/*`; it never imports another module. Every item keeps
+the original source URL, and no deadline, organisation or eligibility rule is invented. An unstated rule
+is stored as unknown. Nothing here has been run against the live sources from this workspace.

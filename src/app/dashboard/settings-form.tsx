@@ -54,6 +54,12 @@ export function SettingsForm({
   const [earningCollectionTime, setEarningCollectionTime] = useState(
     initialSettings.earningCollectionTime,
   );
+  const [careerCollectionEnabled, setCareerCollectionEnabled] = useState(
+    initialSettings.careerCollectionEnabled,
+  );
+  const [careerCollectionTime, setCareerCollectionTime] = useState(
+    initialSettings.careerCollectionTime,
+  );
   const [newsCollectionEnabled, setNewsCollectionEnabled] = useState(
     initialSettings.newsCollectionEnabled,
   );
@@ -93,6 +99,8 @@ export function SettingsForm({
         deliveryTimes: times.slice(0, deliveriesPerDay),
         earningCollectionEnabled,
         earningCollectionTime,
+        careerCollectionEnabled,
+        careerCollectionTime,
         newsCollectionEnabled,
         newsCollectionTime,
       },
@@ -138,6 +146,8 @@ export function SettingsForm({
       setTimes(body.settings.deliveryTimes);
       setEarningCollectionEnabled(body.settings.earningCollectionEnabled);
       setEarningCollectionTime(body.settings.earningCollectionTime);
+      setCareerCollectionEnabled(body.settings.careerCollectionEnabled);
+      setCareerCollectionTime(body.settings.careerCollectionTime);
       setNewsCollectionEnabled(body.settings.newsCollectionEnabled);
       setNewsCollectionTime(body.settings.newsCollectionTime);
     }
@@ -306,6 +316,29 @@ export function SettingsForm({
         </div>
 
         <div className="field">
+          <span className="label">Career collection</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={careerCollectionEnabled}
+              onChange={(event) => setCareerCollectionEnabled(event.target.checked)}
+            />
+            Enabled
+          </label>
+          <label htmlFor="career-collection-time">
+            Time
+            <input
+              id="career-collection-time"
+              type="time"
+              value={careerCollectionTime}
+              step={60}
+              required
+              onChange={(event) => setCareerCollectionTime(event.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="field">
           <span className="label">Daily News collection</span>
           <label className="check">
             <input
@@ -332,8 +365,8 @@ export function SettingsForm({
       <fieldset>
         <legend>Opportunity preferences</legend>
         <p className="muted">
-          What you want to receive. Career, news and Lok Sewa modules are not built yet, so their
-          switches are stored for when they are.
+          What you want to receive. Earnings, Career and Daily News are active modules; each switch
+          controls the subscription for that module.
         </p>
         <div className="checks">
           {MODULE_IDS.map((moduleId) => (

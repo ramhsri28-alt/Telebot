@@ -114,7 +114,7 @@ export function makeEntry(overrides: {
       ? null
       : makeDetail({ item_id: item.id, ...(overrides.detail ?? {}) });
 
-  return { item, membership, detail, sourceName: overrides.sourceName ?? "Example Jobs" };
+  return { item, membership, detail, careerDetail: null, sourceName: overrides.sourceName ?? "Example Jobs" };
 }
 
 export type ScriptedTelegram = {

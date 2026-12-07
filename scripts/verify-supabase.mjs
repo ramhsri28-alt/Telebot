@@ -21,22 +21,20 @@ const REQUIRED_TABLES = [
   "item_modules",
   "earning_opportunities",
   "career_opportunities",
+  "news_details",
   "news_clusters",
   "news_briefs",
-  "loksewa_topics",
-  "loksewa_questions",
-  "loksewa_attempts",
-  "loksewa_reviews",
   "telegram_users",
   "subscriptions",
   "runs",
   "deliveries",
   "ai_usage",
+  "ai_budget",
   "dashboard_login_attempts",
   "owner_settings",
 ];
 
-const REQUIRED_FUNCTIONS = ["claim_delivery"];
+const REQUIRED_FUNCTIONS = ["claim_delivery", "reserve_ai_attempt"];
 
 function fail(message) {
   console.error(`[verify-supabase] FAIL: ${message}`);
@@ -114,6 +112,38 @@ async function main() {
   //    exists, is callable by the service role, and is not exposed in a
   //    broken way. We never pass a valid lease, so no row is created.
   for (const fn of REQUIRED_FUNCTIONS) {
+    if (fn === "reserve_ai_attempt") {
+      // An invalid window raises check_violation before any row is touched.
+      const { error } = await client.rpc("reserve_ai_attempt", {
+        p_window_start: "2020-01-02T00:00:00Z",
+        p_window_end: "2020-01-01T00:00:00Z",
+        p_max_attempts: 1,
+        p_module: "news",
+        p_task: "verify",
+        p_provider: "verify",
+        p_model: "verify",
+        p_prompt_chars: 0,
+        p_attempt_kind: "initial",
+      });
+      if (!error) {
+        fail("reserve_ai_attempt(invalid window) unexpectedly succeeded; check the function.");
+        failures += 1;
+        continue;
+      }
+      const msg = (error.message || "").toLowerCase();
+      if (
+        msg.includes("could not find") ||
+        msg.includes("does not exist") ||
+        msg.includes("permission denied") ||
+        msg.includes("not allowed")
+      ) {
+        fail(`function 'reserve_ai_attempt' not callable: ${error.message}`);
+        failures += 1;
+      } else {
+        ok("function 'reserve_ai_attempt' present and service-role callable");
+      }
+    }
+
     if (fn === "claim_delivery") {
       const { error } = await client.rpc("claim_delivery", {
         p_chat_id: 1,

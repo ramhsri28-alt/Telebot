@@ -1,4 +1,5 @@
 import {
+  careerRepo,
   earningRepo,
   itemModulesRepo,
   sourcesRepo,
@@ -32,6 +33,16 @@ function isActionable(item: ModuleItem): boolean {
   return status !== null && ACTIONABLE_ELIGIBILITY.includes(status);
 }
 
+/**
+ * Career listings may be shown with `needs_confirmation`: most real postings do
+ * not state an age rule, and dropping all of them would make the module empty.
+ * The renderer labels the status, so the owner is never told it is confirmed.
+ */
+function isVisible(item: ModuleItem, module: ModuleId): boolean {
+  if (isActionable(item)) return true;
+  return module === "career" && item.membership.eligibility_status === "needs_confirmation";
+}
+
 export async function loadBriefingEntries(
   db: QueryClient,
   input: { module: ModuleId; limit: number },
@@ -43,7 +54,9 @@ export async function loadBriefingEntries(
   });
   if (!memberships.ok) return memberships;
 
-  const actionable = memberships.data.filter(isActionable).slice(0, input.limit);
+  const actionable = memberships.data
+    .filter((entry) => isVisible(entry, input.module))
+    .slice(0, input.limit);
 
   if (actionable.length === 0) {
     return { ok: true, data: { entries: [], evaluated: memberships.data.length } };
@@ -51,8 +64,13 @@ export async function loadBriefingEntries(
 
   const itemIds = actionable.map((entry) => entry.item.id);
 
-  const details = await earningRepo.findDetailsByIds(db, itemIds);
-  if (!details.ok) return details;
+  const earningDetails =
+    input.module === "career" ? { ok: true as const, data: [] } : await earningRepo.findDetailsByIds(db, itemIds);
+  if (!earningDetails.ok) return earningDetails;
+
+  const careerDetails =
+    input.module === "career" ? await careerRepo.findDetailsByIds(db, itemIds) : { ok: true as const, data: [] };
+  if (!careerDetails.ok) return careerDetails;
 
   // Source names are decoration: a failure here must not hide the opportunities.
   const sources = await sourcesRepo.listEnabled(db, input.module);
@@ -61,12 +79,14 @@ export async function loadBriefingEntries(
     for (const source of sources.data) sourceNames.set(source.id, source.name);
   }
 
-  const detailByItem = new Map(details.data.map((detail) => [detail.item_id, detail]));
+  const earningByItem = new Map(earningDetails.data.map((detail) => [detail.item_id, detail]));
+  const careerByItem = new Map(careerDetails.data.map((detail) => [detail.item_id, detail]));
 
   const entries: BriefingEntry[] = actionable.map((entry) => ({
     item: entry.item,
     membership: entry.membership,
-    detail: detailByItem.get(entry.item.id) ?? null,
+    detail: earningByItem.get(entry.item.id) ?? null,
+    careerDetail: careerByItem.get(entry.item.id) ?? null,
     sourceName: entry.item.source_id ? (sourceNames.get(entry.item.source_id) ?? null) : null,
   }));
 

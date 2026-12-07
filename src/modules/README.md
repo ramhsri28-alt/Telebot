@@ -7,7 +7,6 @@ Four **independent** modules. Each can be disabled, fixed or rewritten without t
 | `earning-opportunities/` | `earning` | Paid work: remote jobs, gigs, grants, bounties, prizes |
 | `career-opportunities/` | `career` | Internships, scholarships, fellowships, conferences, volunteering, vacancies |
 | `daily-news/` | `news` | Daily de-duplicated, clustered digest |
-| `loksewa-nayab-subba/` | `loksewa` | Bilingual (नेपाली/English) Nayab Subba exam practice |
 
 ## Rules
 

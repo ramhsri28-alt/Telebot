@@ -1,6 +1,7 @@
 import {
   canDeliverNow,
   deliveriesRepo,
+  newsRepo,
   runsRepo,
   subscriptionsRepo,
   telegramUsersRepo,
@@ -14,6 +15,7 @@ import type { ModuleId } from "@/shared/types/modules";
 import { err, fail, ok, type AppError, type Result } from "@/shared/types/result";
 
 import { buildBriefingBlocks } from "./briefing";
+import { buildNewsBlocks } from "./news-briefing";
 import { isAmbiguousSendError, type TelegramClient } from "./client";
 import { loadBriefingEntries } from "./queries";
 import { BRIEFING_LIMIT } from "./commands";
@@ -168,28 +170,46 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
     return ok(outcome);
   }
 
-  // 3. Content.
-  const loaded = await loadBriefingEntries(input.db, {
-    module: input.module,
-    limit: input.limit ?? BRIEFING_LIMIT,
-  });
-  if (!loaded.ok) return err(toAppError(loaded.error));
+  // 3. Content. News has its own brief payload; earning and career use the
+  // shared actionable-membership reader.
+  let parts: string[];
+  let itemIds: string[];
 
-  const entries = loaded.data.entries;
-  outcome.itemCount = entries.length;
-
-  const parts = splitBlocks(
-    buildBriefingBlocks({
+  if (input.module === "news") {
+    const brief = await newsRepo.findBrief(input.db, { digestDate: input.runKey });
+    if (!brief.ok) return err(toAppError(brief.error));
+    if (!brief.data) {
+      outcome.readiness = "notice_missing";
+      for (const chatId of input.recipients) {
+        outcome.skipped.push({ chatId, reason: "brief_missing" });
+      }
+      return ok(outcome);
+    }
+    parts = splitBlocks(buildNewsBlocks(brief.data.payload));
+    itemIds = brief.data.item_ids;
+    outcome.itemCount = itemIds.length;
+  } else {
+    const loaded = await loadBriefingEntries(input.db, {
       module: input.module,
-      now: input.now,
-      runKey: input.runKey,
-      entries,
-      counts: { evaluated: loaded.data.evaluated, qualified: entries.length },
-      degraded: policy.degradationNotice,
-    }),
-  );
+      limit: input.limit ?? BRIEFING_LIMIT,
+    });
+    if (!loaded.ok) return err(toAppError(loaded.error));
 
-  const itemIds = entries.map((entry) => entry.item.id);
+    const entries = loaded.data.entries;
+    outcome.itemCount = entries.length;
+
+    parts = splitBlocks(
+      buildBriefingBlocks({
+        module: input.module,
+        now: input.now,
+        runKey: input.runKey,
+        entries,
+        counts: { evaluated: loaded.data.evaluated, qualified: entries.length },
+        degraded: policy.degradationNotice,
+      }),
+    );
+    itemIds = entries.map((entry) => entry.item.id);
+  }
 
   // 4. One claim per chat, then send.
   for (const chatId of input.recipients) {

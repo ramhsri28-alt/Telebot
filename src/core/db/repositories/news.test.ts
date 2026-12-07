@@ -35,7 +35,6 @@ const detailA: NewsDetailWrite = {
   publisher: "Kantipur",
   sourceUrl: "https://example.com/news/1",
   publishedAt: NOW.toISOString(),
-  loksewaRelevance: "Economy and public finance",
 };
 
 // A stub that fails every query, to prove errors propagate unchanged.
@@ -66,7 +65,6 @@ describe("newsRepo.upsertDetails", () => {
     expect(written.data[0]?.item_id).toBe(ITEM_A);
     expect(written.data[0]?.category).toBe("nepal");
     expect(written.data[0]?.headline_ne).toContain("बजेट");
-    expect(written.data[0]?.loksewa_relevance).toBe("Economy and public finance");
     expect(db.rows("news_details")).toHaveLength(1);
   });
 

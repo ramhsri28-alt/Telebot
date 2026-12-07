@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Earning collection cron (daily, `15 1 * * *` UTC = 07:00 Nepal).
+ * Earning collection cron (daily, `15 23 * * *` UTC = 05:00 Nepal).
  *
  * Thin by design: authorise, build the run context, hand the day to the module,
  * return what happened. Everything about ordering, recovery and idempotency lives

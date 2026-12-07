@@ -10,31 +10,41 @@ export default async function NewsPage() {
   const token = (await cookies()).get("oc_session")?.value ?? null;
   const guard = guardDashboardToken(token);
   if (!guard.ok) {
-    return <main className="p-6">Unauthorized</main>;
+    return <main className="page">Unauthorized</main>;
   }
 
   const db = getQueryClient();
-  if (!db.ok) return <main className="p-6">Database not configured</main>;
+  if (!db.ok) return <main className="page">Database not configured</main>;
 
   const briefs = await newsRepo.listBriefs(db.data, { limit: 1 });
   const brief = briefs.ok ? briefs.data[0] : null;
-  const payload = (brief?.payload ?? {}) as { clusters?: Array<{ headline?: string; headlineEn?: string | null; headlineNe?: string | null; publisher?: string | null; sourceUrl?: string | null }> };
+  const payload = (brief?.payload ?? {}) as {
+    clusters?: Array<{
+      headline?: string;
+      headlineEn?: string | null;
+      headlineNe?: string | null;
+      publisher?: string | null;
+      sourceUrl?: string | null;
+    }>;
+  };
 
   return (
-    <main className="mx-auto max-w-3xl p-6 space-y-4">
-      <h1 className="text-2xl font-semibold">Daily news</h1>
+    <main className="page">
+      <h1>Daily news</h1>
       {brief ? (
-        <p className="text-sm text-muted-foreground">Digest date: {brief.digest_date}</p>
+        <p className="muted">Digest date: {brief.digest_date}</p>
       ) : (
-        <p className="text-sm text-muted-foreground">No digest available yet.</p>
+        <p className="muted">No digest available yet.</p>
       )}
-      <ul className="space-y-3">
+      <ul className="list">
         {(payload.clusters ?? []).map((cluster, index) => (
-          <li key={index} className="rounded border p-3">
-            <div className="font-medium">{cluster.headlineEn ?? cluster.headlineNe ?? cluster.headline ?? "Untitled"}</div>
-            {cluster.publisher ? <div className="text-xs text-muted-foreground">{cluster.publisher}</div> : null}
+          <li key={index} className="card">
+            <strong>
+              {cluster.headlineEn ?? cluster.headlineNe ?? cluster.headline ?? "Untitled"}
+            </strong>
+            {cluster.publisher ? <div className="muted">{cluster.publisher}</div> : null}
             {cluster.sourceUrl ? (
-              <a className="text-xs underline" href={cluster.sourceUrl} target="_blank" rel="noreferrer">
+              <a href={cluster.sourceUrl} target="_blank" rel="noreferrer">
                 Source
               </a>
             ) : null}

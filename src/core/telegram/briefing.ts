@@ -1,5 +1,6 @@
 import type { ModuleId } from "@/shared/types/modules";
 import type {
+  CareerDetailRow,
   EarningDetailRow,
   EligibilityStatus,
   EligibilityVerdict,
@@ -55,6 +56,7 @@ export type BriefingEntry = {
   item: ItemRow;
   membership: ItemModuleRow;
   detail: EarningDetailRow | null;
+  careerDetail: CareerDetailRow | null;
   sourceName: string | null;
 };
 
@@ -140,6 +142,32 @@ function verificationText(status: EligibilityStatus): string {
   return VERIFICATION_TEXT[status];
 }
 
+function careerEntryBlock(entry: BriefingEntry, index: number): RenderBlock {
+  const { item, membership, careerDetail } = entry;
+  const status: EligibilityStatus = membership.eligibility_status ?? "needs_confirmation";
+  const url = item.canonical_url.length > 0 ? item.canonical_url : item.url;
+  const host = hostnameOf(url);
+  const source = entry.sourceName ?? host ?? "source not recorded";
+
+  const lines = [
+    descriptionText(item),
+    "",
+    `Type: ${careerDetail?.opportunity_type ?? "not stated by the source"}`,
+    `Organisation: ${careerDetail?.organisation ?? "not stated by the source"}`,
+    `Cost: ${careerDetail?.cost_type ?? "not stated by the source"}`,
+    `Deadline: ${careerDetail?.deadline ?? item.deadline ?? "no deadline stated"}`,
+    `Eligibility: ${ELIGIBILITY_LABELS[status]}`,
+    `Source: ${source} · fetched ${item.fetched_at.slice(0, 10)}`,
+    `Apply: ${url}`,
+  ];
+
+  return itemBlock({
+    title: `${index + 1}. ${truncate(item.title, 160)}`,
+    url,
+    lines,
+  });
+}
+
 function entryBlock(entry: BriefingEntry, index: number): RenderBlock {
   const { item, membership, detail } = entry;
   const verdicts = parseVerdicts(membership.eligibility_verdicts);
@@ -188,7 +216,7 @@ function outcomeNote(input: BriefingInput): string | null {
  */
 export function buildBriefingBlocks(input: BriefingInput): RenderBlock[] {
   const date = nepalDate(input.now);
-  const label = input.title ?? "Earning opportunities";
+  const label = input.title ?? (input.module === "career" ? "Career opportunities" : "Earning opportunities");
   const count = input.entries.length;
 
   const blocks: RenderBlock[] = [
@@ -214,7 +242,7 @@ export function buildBriefingBlocks(input: BriefingInput): RenderBlock[] {
     blocks.push(note("The next run checks the sources again."));
   } else {
     input.entries.forEach((entry, index) => {
-      blocks.push(entryBlock(entry, index));
+      blocks.push(input.module === "career" ? careerEntryBlock(entry, index) : entryBlock(entry, index));
     });
 
     const shortfall = outcomeNote(input);
@@ -233,13 +261,14 @@ export function buildBriefingBlocks(input: BriefingInput): RenderBlock[] {
 
 /** `/latest` before the earning module has ever stored anything. */
 export function buildNoDataBlocks(input: { now: Date; module: ModuleId }): RenderBlock[] {
+  const label = input.module === "career" ? "Career opportunities" : "Earning opportunities";
   return [
-    heading(`Earning opportunities — ${nepalDate(input.now)} (Nepal time)`),
+    heading(`${label} — ${nepalDate(input.now)} (Nepal time)`),
     paragraph("No opportunities are stored yet."),
     paragraph(
-      "The earning-opportunity collector has not run yet, so there is nothing to show. " +
+      `The ${input.module} collector has not produced a stored item yet, so there is nothing to show. ` +
         "This bot never invents an opportunity to fill the space.",
     ),
-    footer("Collection is the next stage to be built."),
+    footer("Collection runs on its configured schedule."),
   ];
 }

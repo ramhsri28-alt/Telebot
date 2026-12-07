@@ -137,12 +137,16 @@ export async function handleUpdate(
     });
   }
 
-  const result = await runCommand(command, {
-    db: deps.db,
-    chatId: update.chatId,
-    now: deps.now,
-    runKey: nepalRunKey(deps.now),
-  });
+  const result = await runCommand(
+    command,
+    {
+      db: deps.db,
+      chatId: update.chatId,
+      now: deps.now,
+      runKey: nepalRunKey(deps.now),
+    },
+    parsed?.args ?? "",
+  );
 
   if (!result.ok) {
     logger.error({ command, code: result.error.code }, "telegram_command_failed");

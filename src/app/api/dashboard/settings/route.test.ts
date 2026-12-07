@@ -130,7 +130,7 @@ describe("GET /api/dashboard/settings", () => {
     expect(body).toMatchObject({
       ok: true,
       settings: { age: 17, country: "NP", deliveryTimes: ["06:00"], deliveriesPerDay: 1 },
-      modules: { earning: true, career: true, news: true, loksewa: true },
+      modules: { earning: true, career: true, news: true },
       ownerChatConfigured: true,
     });
     expect(body.timezone).toBe("Asia/Kathmandu");

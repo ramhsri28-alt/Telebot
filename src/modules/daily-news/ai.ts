@@ -18,8 +18,8 @@ import type { EnrichedNewsRecord } from "./enrich";
  * Optional AI enrichment.
  *
  * What it may add: an English and a Nepali headline translation, a short summary
- * in each language, a second opinion on the section, and a Lok Sewa relevance
- * note. What it may never do is change the record: the overlay is returned
+ * in each language and a second opinion on the section. What it may never do is
+ * change the record: the overlay is returned
  * alongside the deterministic result and stored in separate `*_ai` columns, so
  * the outlet's own words survive untouched and a reader can always tell which
  * text a model wrote.
@@ -48,7 +48,6 @@ export type AiNewsOverlay = {
   summaryNe: string | null;
   /** A model's second opinion; the deterministic `category` is still authoritative. */
   category: NewsCategory | null;
-  loksewaRelevance: string | null;
   provider: string;
   model: string;
   promptVersion: string;
@@ -153,7 +152,6 @@ export function sanitiseNewsAiResponse(
     response.headline_ne,
     response.summary_en,
     response.summary_ne,
-    response.loksewa_relevance,
   ].filter((value): value is string => typeof value === "string" && value.length > 0);
 
   if (hasForeignUrl(texts.join(" "), [record.sourceUrl, record.canonicalUrl])) {
@@ -164,7 +162,6 @@ export function sanitiseNewsAiResponse(
   let headlineNe = clean(response.headline_ne ?? null);
   let summaryEn = clean(response.summary_en ?? null);
   let summaryNe = clean(response.summary_ne ?? null);
-  const loksewaRelevance = clean(response.loksewa_relevance ?? null);
 
   // Language honesty: Devanagari for Nepali, Latin for English. A field in the
   // wrong script is dropped, never "fixed" by relabelling it.
@@ -192,7 +189,6 @@ export function sanitiseNewsAiResponse(
     summaryEn,
     summaryNe,
     category: response.category ?? null,
-    loksewaRelevance,
   };
 }
 

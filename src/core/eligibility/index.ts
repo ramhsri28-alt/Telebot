@@ -49,6 +49,12 @@ export type EligibilityFacts = {
   paymentMethods?: readonly string[] | null;
   /** Payout is stated to require adulthood (KYC/bank age limits). */
   payoutRequiresAdult?: boolean | null;
+  /**
+   * The opportunity has no payout at all (for example a free scholarship or a
+   * volunteer role). The payment gate then passes by definition instead of
+   * reporting an unknown payout method that does not exist.
+   */
+  paymentNotApplicable?: boolean | null;
   /** The reviewer flagged this item for manual eligibility review. */
   manualReview?: boolean;
 };
@@ -165,6 +171,10 @@ function evaluateCountry(facts: EligibilityFacts, owner: OwnerProfile): GateVerd
 }
 
 function evaluatePayment(facts: EligibilityFacts, owner: OwnerProfile): GateVerdict {
+  if (facts.paymentNotApplicable === true) {
+    return { gate: "payment", verdict: "pass", reason: "No payout is required for this opportunity" };
+  }
+
   const methods = (facts.paymentMethods ?? []).map(normalise).filter((value) => value.length > 0);
 
   if (methods.length === 0) {

@@ -59,8 +59,9 @@ describe("owner commands", () => {
     expect(h.rows("telegram_users")[0]).toMatchObject({ chat_id: OWNER, role: "owner", is_active: true });
 
     const subscriptions = h.rows("subscriptions");
-    expect(subscriptions).toHaveLength(1);
-    expect(subscriptions[0]).toMatchObject({ chat_id: OWNER, module: "earning", is_enabled: true });
+    expect(subscriptions).toHaveLength(3);
+    expect(subscriptions.map((row) => row.module).sort()).toEqual(["career", "earning", "news"]);
+    expect(subscriptions.every((row) => row.chat_id === OWNER && row.is_enabled)).toBe(true);
   });
 
   it("/help lists every command and touches no data", async () => {
@@ -79,15 +80,16 @@ describe("owner commands", () => {
     const h = harness();
 
     await handleUpdate(updateFrom("/stop"), h.deps);
-    expect(h.rows("subscriptions")[0]).toMatchObject({ chat_id: OWNER, is_enabled: false });
+    expect(h.rows("subscriptions")).toHaveLength(3);
+    expect(h.rows("subscriptions").every((row) => !row.is_enabled)).toBe(true);
     expect(h.sent[0]?.text).toContain("paused");
 
     const later = new Date(TEST_NOW.getTime() + 5_000);
     h.deps.now = later;
     await handleUpdate(updateFrom("/resume"), h.deps);
 
-    expect(h.rows("subscriptions")).toHaveLength(1);
-    expect(h.rows("subscriptions")[0]).toMatchObject({ chat_id: OWNER, is_enabled: true });
+    expect(h.rows("subscriptions")).toHaveLength(3);
+    expect(h.rows("subscriptions").every((row) => row.is_enabled)).toBe(true);
     expect(h.sent[1]?.text).toContain("resumed");
   });
 

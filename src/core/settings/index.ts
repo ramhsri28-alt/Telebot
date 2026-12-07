@@ -63,9 +63,11 @@ export function defaultSettings(defaults: SettingsDefaults): OwnerSettings {
     deliveryTimes: [DEFAULT_DELIVERY_TIME],
     timezone: NEPAL_TIMEZONE,
     earningCollectionEnabled: true,
-    earningCollectionTime: "07:00",
+    earningCollectionTime: "05:00",
+    careerCollectionEnabled: true,
+    careerCollectionTime: "05:05",
     newsCollectionEnabled: true,
-    newsCollectionTime: "07:15",
+    newsCollectionTime: "05:15",
   };
 }
 
@@ -87,9 +89,11 @@ export const settingsInputSchema = z
     deliveriesPerDay: z.union([z.literal(1), z.literal(2)]),
     deliveryTimes: z.array(timeSchema).min(1).max(2),
     earningCollectionEnabled: z.boolean().default(true),
-    earningCollectionTime: timeSchema.default("07:00"),
+    earningCollectionTime: timeSchema.default("05:00"),
+    careerCollectionEnabled: z.boolean().default(true),
+    careerCollectionTime: timeSchema.default("05:05"),
     newsCollectionEnabled: z.boolean().default(true),
-    newsCollectionTime: timeSchema.default("07:15"),
+    newsCollectionTime: timeSchema.default("05:15"),
   })
   .superRefine((value, ctx) => {
     if (value.deliveryTimes.length !== value.deliveriesPerDay) {
@@ -126,7 +130,6 @@ export const modulePreferencesSchema = z
     earning: z.boolean(),
     career: z.boolean(),
     news: z.boolean(),
-    loksewa: z.boolean(),
   })
   .partial();
 
@@ -143,9 +146,11 @@ function fromRow(row: OwnerSettingsRow): OwnerSettings {
     deliveryTimes: times.slice(0, deliveriesPerDay),
     timezone: NEPAL_TIMEZONE,
     earningCollectionEnabled: row.earning_collection_enabled ?? true,
-    earningCollectionTime: row.earning_collection_time ?? "07:00",
+    earningCollectionTime: row.earning_collection_time ?? "05:00",
+    careerCollectionEnabled: row.career_collection_enabled ?? true,
+    careerCollectionTime: row.career_collection_time ?? "05:05",
     newsCollectionEnabled: row.news_collection_enabled ?? true,
-    newsCollectionTime: row.news_collection_time ?? "07:15",
+    newsCollectionTime: row.news_collection_time ?? "05:15",
   };
 }
 
@@ -206,33 +211,6 @@ export async function saveOwnerSettings(
     return err(fail("invalid_module_preferences", "Module preferences must be booleans", { stage: "persist" }));
   }
 
-  const previousRow = await ownerSettingsRepo.get(db);
-  const previousSettings =
-    previousRow.ok && previousRow.data ? fromRow(previousRow.data) : null;
-
-  // Sync the real scheduler before persisting, so a failed schedule update does
-  // not leave the database and Vercel schedules out of step. This is a no-op
-  // when the Vercel Schedules runtime is unavailable (local/test).
-  const syncResult = await syncAutomationSchedules({
-    earning: {
-      enabled: parsed.data.earningCollectionEnabled,
-      time: parsed.data.earningCollectionTime,
-    },
-    news: {
-      enabled: parsed.data.newsCollectionEnabled,
-      time: parsed.data.newsCollectionTime,
-    },
-  });
-  if (!syncResult.ok) {
-    return err(
-      fail(
-        "automation_schedule_sync_failed",
-        syncResult.warnings.join("; ") || "automation schedule sync failed",
-        { stage: "schedule" },
-      ),
-    );
-  }
-
   const written = await ownerSettingsRepo.upsert(db, {
     age: parsed.data.age,
     country: parsed.data.country,
@@ -242,30 +220,35 @@ export async function saveOwnerSettings(
     deliveryTimes: parsed.data.deliveryTimes,
     earningCollectionEnabled: parsed.data.earningCollectionEnabled,
     earningCollectionTime: parsed.data.earningCollectionTime,
+    careerCollectionEnabled: parsed.data.careerCollectionEnabled,
+    careerCollectionTime: parsed.data.careerCollectionTime,
     newsCollectionEnabled: parsed.data.newsCollectionEnabled,
     newsCollectionTime: parsed.data.newsCollectionTime,
   });
-  if (!written.ok) {
-    // Best-effort revert of the scheduler to the previously saved state.
-    if (previousSettings) {
-      await syncAutomationSchedules({
-        earning: {
-          enabled: previousSettings.earningCollectionEnabled,
-          time: previousSettings.earningCollectionTime,
-        },
-        news: {
-          enabled: previousSettings.newsCollectionEnabled,
-          time: previousSettings.newsCollectionTime,
-        },
-      }).catch(() => undefined);
-    }
-    return fromDb(written, "settings_write_failed");
-  }
   if (!written.ok) return fromDb(written, "settings_write_failed");
   if (!written.data) return err(fail("settings_write_failed", "The settings row was not returned", { stage: "persist" }));
 
   const settings = fromRow(written.data);
+
+  // Persist first, then reconcile the real scheduler. If the scheduler fails the
+  // saved settings remain the source of truth and the caller receives an explicit
+  // warning instead of a silent divergence. This is a no-op outside Vercel.
+  const syncResult = await syncAutomationSchedules({
+    earning: {
+      enabled: settings.earningCollectionEnabled,
+      time: settings.earningCollectionTime,
+    },
+    career: {
+      enabled: settings.careerCollectionEnabled,
+      time: settings.careerCollectionTime,
+    },
+    news: {
+      enabled: settings.newsCollectionEnabled,
+      time: settings.newsCollectionTime,
+    },
+  });
   const warnings: string[] = [...syncResult.warnings];
+  if (!syncResult.ok) warnings.push("automation_schedule_sync_failed");
   const modules: ModulePreferences = {};
 
   const requestedModules = modulesParsed.data;

@@ -1,6 +1,6 @@
 
 
-export type AutomationModule = "earning" | "news";
+export type AutomationModule = "earning" | "career" | "news";
 
 export type AutomationSchedule = {
   enabled: boolean;
@@ -9,6 +9,7 @@ export type AutomationSchedule = {
 
 export type AutomationScheduleSettings = {
   earning: AutomationSchedule;
+  career: AutomationSchedule;
   news: AutomationSchedule;
 };
 
@@ -20,6 +21,7 @@ export type AutomationSyncResult = {
 
 const SCHEDULE_NAMES: Record<AutomationModule, string> = {
   earning: "telebot-earning-collection",
+  career: "telebot-career-collection",
   news: "telebot-news-collection",
 };
 
@@ -57,6 +59,7 @@ export async function syncAutomationSchedules(
 
   const entries: Array<[AutomationModule, AutomationSchedule]> = [
     ["earning", settings.earning],
+    ["career", settings.career],
     ["news", settings.news],
   ];
 

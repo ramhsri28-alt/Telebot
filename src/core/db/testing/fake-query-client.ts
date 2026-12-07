@@ -184,6 +184,12 @@ export function createFakeQueryClient(
           deliveries_per_day: 1,
           delivery_times: ["06:00"],
           timezone: "Asia/Kathmandu",
+          earning_collection_enabled: true,
+          earning_collection_time: "05:00",
+          career_collection_enabled: true,
+          career_collection_time: "05:05",
+          news_collection_enabled: true,
+          news_collection_time: "05:15",
         };
       case "dashboard_login_attempts":
         return { succeeded: false };
@@ -195,13 +201,11 @@ export function createFakeQueryClient(
           summary_ne: null,
           publisher: null,
           published_at: null,
-          loksewa_relevance: null,
           headline_en_ai: null,
           headline_ne_ai: null,
           summary_en_ai: null,
           summary_ne_ai: null,
           category_ai: null,
-          loksewa_relevance_ai: null,
           ai_enriched: false,
           ai_provider: null,
           ai_model: null,

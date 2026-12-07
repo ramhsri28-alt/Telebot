@@ -12,6 +12,13 @@ const CAPABILITY_LABELS: Array<{ key: "database" | "cron" | "telegram" | "dashbo
   { key: "ai", label: "AI enrichment (optional)" },
 ];
 
+const IMPLEMENTATION_NOTES = {
+  earning: "Collects paid work, applies the age/country/payout gates and delivers qualified listings.",
+  career:
+    "Collects internships, scholarships, fellowships, training, conferences, volunteering and public-service vacancies with eligibility and deadlines.",
+  news: "Clusters RSS/Atom stories into a daily digest with original source links.",
+} as const;
+
 export default function HomePage() {
   const configResult = getConfigResult();
   const capabilities = configResult.ok ? configResult.capabilities : null;
@@ -19,11 +26,11 @@ export default function HomePage() {
   return (
     <main className="page">
       <header>
-        <p className="eyebrow">Stage 1 · foundation</p>
-        <h1>Personal Opportunity Finder</h1>
+        <p className="eyebrow">Personal opportunity finder</p>
+        <h1>One private daily digest</h1>
         <p className="lede">
-          One private daily digest: paid work you are eligible for, career-building programmes, the
-          news that matters, and bilingual Nayab Subba practice — delivered over Telegram.
+          Paid work you are eligible for, career-building opportunities, and the news that matters —
+          delivered over Telegram with original source links.
         </p>
       </header>
 
@@ -36,10 +43,11 @@ export default function HomePage() {
               <li key={id}>
                 <div className="row">
                   <strong>{meta.en}</strong>
-                  <span className="badge">not implemented</span>
+                  <span className="badge">implemented</span>
                 </div>
                 <p className="muted">{meta.ne}</p>
                 <p>{meta.purpose}</p>
+                <p className="muted">{IMPLEMENTATION_NOTES[id]}</p>
               </li>
             );
           })}
@@ -87,12 +95,12 @@ export default function HomePage() {
 
       <footer>
         <p className="muted">
-          Nepal date today: <time dateTime={nepalDate(new Date())}>{nepalDate(new Date())}</time> ·
+          Nepal date today: <time dateTime={nepalDate(new Date())}>{nepalDate(new Date())}</time> ·{" "}
           health: <a href="/api/health">/api/health</a>
         </p>
         <p className="muted">
-          Nothing is deployed and no module runs yet. AI is optional; every module is designed to work
-          with <code>AI_ENABLED=false</code>.
+          Collection and delivery require the configured database, cron secret and Telegram bot.
+          AI enrichment is optional; every module has a deterministic path.
         </p>
       </footer>
     </main>

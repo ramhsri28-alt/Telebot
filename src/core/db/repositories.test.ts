@@ -306,7 +306,7 @@ describe("deliveriesRepo", () => {
     const db = setup();
     const claim = await deliveriesRepo.claim(db.client, {
       chatId: 44,
-      module: "loksewa",
+      module: "career",
       runKey: RUN_KEY,
       leaseOwner: "worker-1",
     });
@@ -322,14 +322,14 @@ describe("deliveriesRepo", () => {
 
     const afterCrash = await deliveriesRepo.get(db.client, {
       chatId: 44,
-      module: "loksewa",
+      module: "career",
       runKey: RUN_KEY,
     });
     expect(afterCrash.ok && afterCrash.data?.status).toBe("unknown");
 
     const reclaim = await deliveriesRepo.claim(db.client, {
       chatId: 44,
-      module: "loksewa",
+      module: "career",
       runKey: RUN_KEY,
       leaseOwner: "worker-2",
     });

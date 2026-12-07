@@ -90,7 +90,6 @@ export const newsPersistRecordSchema = z
     sourceUrl: httpUrlSchema,
     canonicalUrl: httpUrlSchema,
     publishedAt: isoInstantSchema.nullable(),
-    loksewaRelevance: z.string().trim().max(300).nullable(),
     trust: z.number().int().min(0).max(100),
     score: z.number().min(0).max(100),
     scoreBreakdown: z.record(z.number()),
@@ -185,7 +184,6 @@ type ClusterSnapshot = {
   publisher: string | null;
   sourceUrl: string | null;
   publishedAt: string | null;
-  loksewaRelevance: string | null;
   score: number;
   itemCount: number;
   publishers: string[];
@@ -197,8 +195,7 @@ type ClusterSnapshot = {
     summaryEn: string | null;
     summaryNe: string | null;
     category: NewsPersistCluster["category"] | null;
-    loksewaRelevance: string | null;
-    provider: string;
+      provider: string;
     model: string;
     promptVersion: string;
   } | null;
@@ -359,13 +356,11 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
       publisher: record.publisher,
       sourceUrl: record.sourceUrl,
       publishedAt: isoOrNull(record.publishedAt),
-      loksewaRelevance: record.loksewaRelevance,
       headlineEnAi: overlay?.headlineEn ?? null,
       headlineNeAi: overlay?.headlineNe ?? null,
       summaryEnAi: overlay?.summaryEn ?? null,
       summaryNeAi: overlay?.summaryNe ?? null,
       categoryAi: overlay?.category ?? null,
-      loksewaRelevanceAi: overlay?.loksewaRelevance ?? null,
       aiEnriched: overlay !== null,
       aiProvider: overlay?.provider ?? null,
       aiModel: overlay?.model ?? null,
@@ -452,7 +447,6 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
       publisher: lead?.publisher ?? null,
       sourceUrl: lead?.sourceUrl ?? null,
       publishedAt: cluster.publishedAt,
-      loksewaRelevance: lead?.loksewaRelevance ?? null,
       score: cluster.score,
       itemCount: cluster.itemKeys.length,
       publishers: [...cluster.publishers],
@@ -468,7 +462,6 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
           summaryEn: overlay.summaryEn,
           summaryNe: overlay.summaryNe,
           category: overlay.category,
-          loksewaRelevance: overlay.loksewaRelevance,
           provider: overlay.provider,
           model: overlay.model,
           promptVersion: overlay.promptVersion,

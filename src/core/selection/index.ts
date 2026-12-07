@@ -93,6 +93,12 @@ export type SelectBriefingInput<TMeta = undefined> = {
   limit?: number;
   minScore?: number;
   weights?: ScoreWeights;
+  /**
+   * Career opportunities often do not state an age or country rule. They may be
+   * selected with `needs_confirmation` so the briefing can present them honestly
+   * instead of silently dropping every such listing. Earning leaves this off.
+   */
+  includeNeedsConfirmation?: boolean;
 };
 
 function clampLimit(limit: number | undefined): number {
@@ -163,16 +169,23 @@ export function selectBriefing<TMeta = undefined>(
     if (status === "needs_confirmation" || status === "manual_review") {
       if (status === "needs_confirmation") counts.needsConfirmation += 1;
       else counts.manualReview += 1;
-      rejected.push({
-        key: candidate.key,
-        module: candidate.module,
-        title: candidate.title,
-        reason: "eligibility",
-        eligibilityStatus: status,
-        verdicts,
-        score: scored.score,
-      });
-      continue;
+
+      const include =
+        input.includeNeedsConfirmation === true &&
+        status === "needs_confirmation" &&
+        scored.score >= minScore;
+      if (!include) {
+        rejected.push({
+          key: candidate.key,
+          module: candidate.module,
+          title: candidate.title,
+          reason: "eligibility",
+          eligibilityStatus: status,
+          verdicts,
+          score: scored.score,
+        });
+        continue;
+      }
     }
 
     if (scored.score < minScore) {

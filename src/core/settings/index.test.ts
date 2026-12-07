@@ -132,9 +132,11 @@ describe("settings defaults", () => {
         deliveryTimes: ["06:00"],
         timezone: "Asia/Kathmandu",
         earningCollectionEnabled: true,
-        earningCollectionTime: "07:00",
+        earningCollectionTime: "05:00",
+        careerCollectionEnabled: true,
+        careerCollectionTime: "05:05",
         newsCollectionEnabled: true,
-        newsCollectionTime: "07:15",
+        newsCollectionTime: "05:15",
       },
     });
     expect(defaultSettings(DEFAULTS).timezone).toBe("Asia/Kathmandu");
@@ -358,7 +360,6 @@ describe("module preferences", () => {
       earning: true,
       career: true,
       news: false,
-      loksewa: true,
     });
     expect(view.ok && view.data.ownerChatConfigured).toBe(true);
   });

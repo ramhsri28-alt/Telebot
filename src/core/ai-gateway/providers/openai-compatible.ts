@@ -13,7 +13,7 @@ import type {
  *
  * OpenAI, OpenRouter, Groq, Together, vLLM, Ollama and most other gateways speak
  * this shape, so a provider can be swapped by changing `AI_BASE_URL` and
- * `AI_MODEL` — no news, career or Lok Sewa code changes. A vendor-specific
+ * `AI_MODEL` — no news or career code changes. A vendor-specific
  * adapter is a new file behind the same `AiProvider` interface, never a change
  * here.
  *

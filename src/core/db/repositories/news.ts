@@ -32,14 +32,13 @@ import {
  */
 
 const DETAIL_COLUMNS =
-  "item_id,category,headline_en,headline_ne,summary_en,summary_ne,publisher,source_url,published_at,loksewa_relevance,headline_en_ai,headline_ne_ai,summary_en_ai,summary_ne_ai,category_ai,loksewa_relevance_ai,ai_enriched,ai_provider,ai_model,ai_prompt_version,created_at,updated_at";
+  "item_id,category,headline_en,headline_ne,summary_en,summary_ne,publisher,source_url,published_at,headline_en_ai,headline_ne_ai,summary_en_ai,summary_ne_ai,category_ai,ai_enriched,ai_provider,ai_model,ai_prompt_version,created_at,updated_at";
 const CLUSTER_COLUMNS = "id,story_key,first_seen_at,item_count,lead_item_id,created_at,updated_at";
 const BRIEF_COLUMNS = "id,digest_date,module,payload,item_ids,created_at,updated_at";
 
 const MAX_HEADLINE = 500;
 const MAX_SUMMARY = 600;
 const MAX_PUBLISHER = 200;
-const MAX_LOKSEWA_NOTE = 300;
 const MAX_URL = 2_048;
 const MAX_STORY_KEY = 200;
 const MAX_BRIEF_ITEMS = 500;
@@ -67,7 +66,6 @@ export const newsDetailWriteSchema = z
     publisher: z.string().trim().min(1).max(MAX_PUBLISHER).nullable().optional(),
     sourceUrl: httpUrl,
     publishedAt: z.string().min(1).nullable().optional(),
-    loksewaRelevance: z.string().trim().max(MAX_LOKSEWA_NOTE).nullable().optional(),
     // Optional AI output. A separate slot for every field, so a model can never
     // overwrite what the outlet published. `aiEnriched` without provenance is
     // rejected here as well as by the SQL constraint.
@@ -76,7 +74,6 @@ export const newsDetailWriteSchema = z
     summaryEnAi: z.string().trim().max(MAX_SUMMARY).nullable().optional(),
     summaryNeAi: z.string().trim().max(MAX_SUMMARY).nullable().optional(),
     categoryAi: newsCategorySchema.nullable().optional(),
-    loksewaRelevanceAi: z.string().trim().max(MAX_LOKSEWA_NOTE).nullable().optional(),
     aiEnriched: z.boolean().optional(),
     aiProvider: z.string().trim().min(1).max(120).nullable().optional(),
     aiModel: z.string().trim().min(1).max(200).nullable().optional(),
@@ -103,8 +100,7 @@ export const newsDetailWriteSchema = z
         value.headlineEnAi ||
           value.headlineNeAi ||
           value.summaryEnAi ||
-          value.summaryNeAi ||
-          value.loksewaRelevanceAi,
+          value.summaryNeAi,
       );
       if (!hasText) {
         ctx.addIssue({
@@ -157,13 +153,11 @@ function toDetailRow(detail: z.output<typeof newsDetailWriteSchema>): Record<str
     publisher: detail.publisher ?? null,
     source_url: detail.sourceUrl,
     published_at: detail.publishedAt ?? null,
-    loksewa_relevance: detail.loksewaRelevance ?? null,
     headline_en_ai: detail.headlineEnAi ?? null,
     headline_ne_ai: detail.headlineNeAi ?? null,
     summary_en_ai: detail.summaryEnAi ?? null,
     summary_ne_ai: detail.summaryNeAi ?? null,
     category_ai: detail.categoryAi ?? null,
-    loksewa_relevance_ai: detail.loksewaRelevanceAi ?? null,
     ai_enriched: detail.aiEnriched ?? false,
     ai_provider: detail.aiProvider ?? null,
     ai_model: detail.aiModel ?? null,

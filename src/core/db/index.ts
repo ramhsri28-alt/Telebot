@@ -36,6 +36,7 @@ export {
   ELIGIBILITY_STATUSES,
   GATE_NAMES,
   aiUsageRowSchema,
+  careerDetailRowSchema,
   deliveryRowSchema,
   earningDetailRowSchema,
   eligibilityStatusSchema,
@@ -49,6 +50,7 @@ export {
   runRowSchema,
   telegramUserRowSchema,
   type AiUsageRow,
+  type CareerDetailRow,
   type DeliveryRow,
   type DeliveryStatus,
   type EligibilityStatus,
@@ -95,6 +97,7 @@ export {
 } from "./repositories/dashboard-login-attempts";
 export { telegramUsersRepo } from "./repositories/telegram-users";
 export { earningRepo, type EarningDetailUpsert } from "./repositories/earning";
+export { careerRepo, type CareerDetailUpsert } from "./repositories/career";
 export {
   NEWS_CATEGORIES,
   newsRepo,
@@ -105,4 +108,3 @@ export {
   type NewsClusterWrite,
   type NewsDetailWrite,
 } from "./repositories/news";
-export { loksewaRepo } from "./repositories/loksewa";

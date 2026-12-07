@@ -6,7 +6,6 @@ import {
   classifyNewsCategory,
   enrichNews,
   isSameStory,
-  loksewaRelevance,
   scoreNews,
 } from "./enrich";
 import { ENRICH_NOW, newsItem } from "./testing/enrich-fixtures";
@@ -14,8 +13,7 @@ import { ENRICH_NOW, newsItem } from "./testing/enrich-fixtures";
 /**
  * Enrichment tests. They pin the behaviour the digest relies on: six categories,
  * one record per canonical story, a conservative cluster boundary, a
- * deterministic representative headline, honest dates and headlines, and a
- * Loksewa note only when a syllabus keyword is genuinely present.
+ * deterministic representative headline, and honest dates and headlines.
  */
 
 const SAME_STORY = [
@@ -366,75 +364,6 @@ describe("bilingual headlines", () => {
     expect(nepaliRecord?.headlineEn).toBeNull();
     expect(nepaliRecord?.summaryNe).toBe("दुई सरकारबीच शुक्रबार सम्झौता भएको छ।");
     expect(nepaliRecord?.summaryEn).toBeNull();
-  });
-});
-
-describe("loksewaRelevance", () => {
-  it("flags a Nepali budget headline as economics", () => {
-    const note = loksewaRelevance({
-      title: "नेपाल सरकारले नयाँ बजेट ल्याउने तयारी सुरु गरेको छ",
-      category: "nepal",
-    });
-
-    expect(note).toContain("Economics and development");
-    expect(note).toContain("बजेट");
-  });
-
-  it("flags a constitutional story as constitution and law", () => {
-    const note = loksewaRelevance({
-      title: "नेपालको संविधान संशोधन गर्न सर्वोच्च अदालतको आदेश",
-      category: "nepal",
-    });
-
-    expect(note).toContain("Constitution and law");
-    expect(note).toContain("संविधान");
-  });
-
-  it("uses the Nepal section when the headline names no place", () => {
-    const note = loksewaRelevance({
-      title: "Civil service vacancies published for the new fiscal year",
-      category: "nepal",
-    });
-
-    expect(note).toContain("Public administration");
-  });
-
-  it("returns null for a world economy story with no Nepal context", () => {
-    expect(
-      loksewaRelevance({
-        title: "Global markets rally as inflation slows",
-        summary: "Central banks held rates steady.",
-        category: "business",
-      }),
-    ).toBeNull();
-  });
-
-  it("returns null for an AI headline with no syllabus keyword", () => {
-    expect(
-      loksewaRelevance({
-        title: "OpenAI releases a new large language model",
-        category: "ai",
-      }),
-    ).toBeNull();
-  });
-
-  it("does not treat a Nepal place name as syllabus relevance", () => {
-    expect(
-      loksewaRelevance({
-        title: "Apple opens a new store in Kathmandu",
-        category: "nepal",
-      }),
-    ).toBeNull();
-  });
-
-  it("requires the keyword in the headline, not only the summary", () => {
-    expect(
-      loksewaRelevance({
-        title: "Nepal prepares for the next fiscal year",
-        summary: "Officials said the budget would be announced soon.",
-        category: "nepal",
-      }),
-    ).toBeNull();
   });
 });
 

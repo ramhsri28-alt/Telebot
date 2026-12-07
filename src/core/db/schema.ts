@@ -199,9 +199,11 @@ export const ownerSettingsRowSchema = z.object({
   delivery_times: z.array(z.string()).default(["06:00"]),
   timezone: z.string().default("Asia/Kathmandu"),
   earning_collection_enabled: z.boolean().default(true),
-  earning_collection_time: z.string().default("07:00"),
+  earning_collection_time: z.string().default("05:00"),
+  career_collection_enabled: z.boolean().default(true),
+  career_collection_time: z.string().default("05:05"),
   news_collection_enabled: z.boolean().default(true),
-  news_collection_time: z.string().default("07:15"),
+  news_collection_time: z.string().default("05:15"),
   created_at: iso,
   updated_at: iso,
 });
@@ -217,38 +219,6 @@ export const subscriptionRowSchema = z.object({
   updated_at: iso,
 });
 export type SubscriptionRow = z.infer<typeof subscriptionRowSchema>;
-
-export const loksewaQuestionRowSchema = z.object({
-  id: z.string().uuid(),
-  topic_id: z.string().uuid(),
-  difficulty: z.enum(["easy", "medium", "hard"]).default("medium"),
-  stem_ne: z.string(),
-  stem_en: z.string().nullable().default(null),
-  options: z.unknown(),
-  correct_index: z.number(),
-  explanation_ne: z.string().nullable().default(null),
-  explanation_en: z.string().nullable().default(null),
-  provenance: z.enum(["official_paper", "generated_from_syllabus", "curated"]),
-  source_url: z.string().nullable().default(null),
-  syllabus_ref: z.string(),
-  review_status: z.enum(["draft", "approved", "rejected"]).default("draft"),
-  created_at: iso,
-  updated_at: iso,
-});
-export type LoksewaQuestionRow = z.infer<typeof loksewaQuestionRowSchema>;
-
-export const loksewaReviewRowSchema = z.object({
-  id: z.string().uuid(),
-  chat_id: z.number(),
-  question_id: z.string().uuid(),
-  due_at: iso,
-  interval_index: z.number().default(0),
-  streak: z.number().default(0),
-  ease: z.number().default(2.5),
-  created_at: iso,
-  updated_at: iso,
-});
-export type LoksewaReviewRow = z.infer<typeof loksewaReviewRowSchema>;
 
 /**
  * PostgREST serialises `numeric` as a string. Parsing it here keeps callers free
@@ -308,6 +278,34 @@ export const earningDetailRowSchema = z.object({
 });
 export type EarningDetailRow = z.infer<typeof earningDetailRowSchema>;
 
+/** `career_opportunities` detail row (1:1 with `items`). */
+export const careerDetailRowSchema = z.object({
+  item_id: z.string().uuid(),
+  opportunity_type: z.enum([
+    "internship",
+    "scholarship",
+    "fellowship",
+    "conference",
+    "workshop",
+    "volunteer",
+    "vacancy",
+    "programme",
+  ]).nullable().default(null),
+  organisation: z.string().nullable().default(null),
+  eligibility: z.string().nullable().default(null),
+  deadline: z.string().nullable().default(null),
+  cost_type: z.enum(["free", "paid", "stipend"]).nullable().default(null),
+  is_remote: z.boolean().nullable().default(null),
+  location: z.string().nullable().default(null),
+  min_age: z.number().nullable().default(null),
+  country_scope: z.string().nullable().default(null),
+  payment_methods: z.array(z.string()).default([]),
+  eligibility_verdicts: z.array(z.unknown()).default([]),
+  created_at: iso,
+  updated_at: iso,
+});
+export type CareerDetailRow = z.infer<typeof careerDetailRowSchema>;
+
 /**
  * Daily-news categories. Fixed allow-list shared by the SQL constraint, the
  * repository and the digest renderer, so a new category is added in one place.
@@ -326,7 +324,6 @@ export const newsCategorySchema = z.enum(NEWS_CATEGORIES);
 /**
  * `news_details` (1:1 with `items`). Headlines are stored verbatim in the language
  * the source published: a missing translation stays `null`, never machine-filled.
- * `loksewa_relevance` is present only when a real syllabus match was found.
  */
 export const newsDetailRowSchema = z.object({
   item_id: z.string().uuid(),
@@ -338,7 +335,6 @@ export const newsDetailRowSchema = z.object({
   publisher: z.string().nullable().default(null),
   source_url: z.string(),
   published_at: nullableIso,
-  loksewa_relevance: z.string().nullable().default(null),
   // Optional AI output. Always in its own column with provenance, so the source
   // columns above are never overwritten by a model.
   headline_en_ai: z.string().nullable().default(null),
@@ -346,7 +342,6 @@ export const newsDetailRowSchema = z.object({
   summary_en_ai: z.string().nullable().default(null),
   summary_ne_ai: z.string().nullable().default(null),
   category_ai: newsCategorySchema.nullable().default(null),
-  loksewa_relevance_ai: z.string().nullable().default(null),
   ai_enriched: z.boolean().default(false),
   ai_provider: z.string().nullable().default(null),
   ai_model: z.string().nullable().default(null),

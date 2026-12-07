@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Personal Opportunity Finder",
   description:
-    "Daily earning and career opportunities, news, and bilingual Nayab Subba Lok Sewa practice over Telegram.",
+    "Daily earning and career opportunities, plus a curated Nepal, world and technology news digest, delivered over Telegram.",
 };
 
 export const viewport: Viewport = {

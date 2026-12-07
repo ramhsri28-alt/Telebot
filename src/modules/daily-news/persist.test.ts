@@ -510,7 +510,6 @@ describe("persistNews — optional AI overlay", () => {
     summaryEn: "Parliament passed the budget on Friday.",
     summaryNe: "संसदले शुक्रबार बजेट पारित गरेको छ।",
     category: "nepal",
-    loksewaRelevance: "Lok Sewa syllabus: Economics and development (budget).",
   };
 
   it("writes AI text to its own columns and leaves the source columns verbatim", async () => {

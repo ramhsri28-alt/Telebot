@@ -74,7 +74,7 @@ describe("migrations", () => {
         order by c.relname`,
     );
 
-    expect(rows.length).toBe(20);
+    expect(rows.length).toBe(16);
     expect(rows.filter((row) => !row.rls)).toEqual([]);
 
     const policies = await db.query<{ count: number }>(
@@ -89,7 +89,7 @@ describe("migrations", () => {
          from information_schema.role_table_grants
         where grantee = 'service_role' and table_schema = 'public' and privilege_type = 'SELECT'`,
     );
-    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(19);
+    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(16);
 
     const rpc = await db.query<{ allowed: boolean }>(
       `select has_function_privilege('service_role',
@@ -140,10 +140,10 @@ describe("migrations", () => {
     await db.query(
       `insert into public.news_details
          (item_id, category, headline_en, headline_ne, summary_en, summary_ne,
-          publisher, source_url, published_at, loksewa_relevance)
+          publisher, source_url, published_at)
        values ($1, 'nepal', 'Nepal budget passes parliament', 'नेपालको बजेट संसदबाट पारित',
                'The budget was passed.', 'बजेट पारित भयो।', 'Kantipur',
-               'https://example.com/news/1', now(), 'Economy and public finance')`,
+               'https://example.com/news/1', now())`,
       [itemId],
     );
 
@@ -644,5 +644,46 @@ describe("migrations", () => {
     expect(remaining.rows[0]?.count).toBe(1);
 
     await expect(db.query(`select public.prune_operations(3, now())`)).rejects.toThrow();
+  });
+});
+
+describe("Loksewa removal and career schema", () => {
+  it("drops every Loksewa table and the news relevance columns", async () => {
+    const tables = await db.query<{ table_name: string }>(
+      `select table_name from information_schema.tables
+        where table_schema = 'public'
+          and table_name in ('loksewa_topics', 'loksewa_questions', 'loksewa_attempts', 'loksewa_reviews')`,
+    );
+    expect(tables.rows).toEqual([]);
+
+    const columns = await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+        where table_schema = 'public'
+          and table_name in ('news_details', 'owner_settings')
+          and column_name like 'loksewa%'`,
+    );
+    expect(columns.rows).toEqual([]);
+  });
+
+  it("stores career eligibility and schedule fields", async () => {
+    const columns = await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'career_opportunities'
+          and column_name in ('min_age', 'country_scope', 'payment_methods', 'eligibility_verdicts')`,
+    );
+    expect(columns.rows.map((row) => row.column_name).sort()).toEqual([
+      "country_scope",
+      "eligibility_verdicts",
+      "min_age",
+      "payment_methods",
+    ]);
+
+    const schedule = await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+        where table_schema = 'public' and table_name = 'owner_settings'
+          and column_name in ('career_collection_enabled', 'career_collection_time')`,
+    );
+    expect(schedule.rows).toHaveLength(2);
   });
 });

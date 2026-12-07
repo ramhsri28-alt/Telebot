@@ -112,3 +112,21 @@ describe("validateOwner", () => {
     expect(validateOwner({ age: Number.NaN, country: "NP" }).ok).toBe(false);
   });
 });
+
+describe("payment gate — no-payout opportunities", () => {
+  it("passes a free career opportunity without inventing a payout method", () => {
+    const verdicts = evaluateEligibility(
+      {
+        minAge: null,
+        countryScope: "worldwide",
+        paymentMethods: [],
+        paymentNotApplicable: true,
+      },
+      { age: 17, country: "NP" },
+    );
+
+    const payment = verdicts.find((verdict) => verdict.gate === "payment");
+    expect(payment).toMatchObject({ verdict: "pass" });
+    expect(payment?.reason).toContain("No payout");
+  });
+});
