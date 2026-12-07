@@ -1,12 +1,11 @@
 # Personal Opportunity Finder
 
 A personal, Telegram-first agent that surfaces **earning opportunities**, **career-building
-opportunities**, **daily news**, and **bilingual Nayab Subba Lok Sewa preparation** — on a daily
-schedule, with zero manual searching.
+opportunities** and **daily news** on a daily schedule, with zero manual searching.
 
 | | |
 |---|---|
-| **Status** | 🟡 Stages 1–3 (foundation, database layer, shared kernel), the **Telegram delivery surface**, the **earning-opportunity module (Stage 6A)** and the **private settings dashboard (Stage 6B)** are implemented and unit-tested. Not live-verified and not deployed: no source has been fetched against the hosted database, no bot is registered, and migrations have not yet been applied to the shared Supabase project. |
+| **Status** | 🟡 All three modules (earning, career, daily news), the multi-module delivery sweeper, the Telegram surface and the private settings dashboard are implemented and unit-tested. Not live-verified and not deployed: no source has been fetched against the hosted database, no bot is registered, and the new migration has not been applied to the shared Supabase project. |
 | **Stack** | Next.js (App Router) + TypeScript · Vercel Cron · Supabase PostgreSQL · Telegram Bot API |
 | **AI** | Provider-independent gateway; optional LLM, **functional non-AI fallback required** |
 | **Deployment** | Not deployed. Nothing is published. |
@@ -16,7 +15,7 @@ schedule, with zero manual searching.
 ```
 AGENTS.md                       Agent + contributor rules: architecture, standards, security
 docs/                           Requirements, architecture, staged plan
-.agents/skills/                 Five project skills (SKILL.md each)
+.agents/skills/                 Four project skills (SKILL.md each)
 src/app/                        Next.js App Router: status page, /api/health, cron, Telegram webhook
 src/core/config/                Zod-validated environment, capability flags
 src/core/db/                    Supabase port, typed repositories, delivery state machine
@@ -30,19 +29,26 @@ src/core/telegram/              Bot client, rendering, commands, idempotent deli
 src/app/dashboard/              Private settings page (server-rendered + one small form)
 src/app/login/                  Password form for the single owner
 src/modules/earning-opportunities/  Earning sources, collect → enrich → persist → deliver
+src/modules/career-opportunities/   Internships, scholarships, fellowships, conferences, volunteering, vacancies
+src/modules/daily-news/             Bilingual source-preserving news digest
 src/shared/                     Cross-module types and pure utilities
 supabase/migrations/            SQL migrations (written and tested locally; never applied to a hosted DB)
 ```
 
-What is **not** built: the career, news and Lok Sewa modules (contract notes only) and the read-only
-digest dashboard. `/api/cron/career`, `/api/cron/news` and `/api/cron/loksewa` still answer `501`
-through `/api/cron/[module]`. What *is* built of the dashboard is the private **settings** page
-(`/dashboard`), which writes the owner profile and the delivery schedule.
+The dashboard is the private **settings** page (`/dashboard`) plus the read-only news view
+(`/dashboard/news`). There is no admin panel and no fabricated activity feed.
 
-The earning module is complete end-to-end in code: `/api/cron/earning` collects from six documented
-sources, applies the three eligibility gates, stores the results and delivers the briefing through the
-existing Telegram surface. It has **not been run against a live source from this workspace** — that
-needs a deployed URL and a hosted database — so treat the first real run as unverified.
+All three modules are complete end-to-end in code and each has its own cron route:
+
+- `/api/cron/earning` — six documented earning sources, age/country/payment gates.
+- `/api/cron/career` — internships, scholarships, fellowships, conferences, workshops, volunteering and
+  public-service vacancies; uncertain eligibility is stored and labelled, never presented as confirmed.
+- `/api/cron/news` — bilingual, source-preserving digest.
+
+`/api/cron/deliver` sweeps every enabled module independently, so a late news digest is still delivered
+after its collection finished, and one module's failure never suppresses another's message. None of the
+modules has been run against a live source from this workspace — that needs a deployed URL and a hosted
+database — so treat the first real run as unverified.
 
 Every directory carries a `README.md` stating its single responsibility and what it must **not** do.
 Read `AGENTS.md` before writing any code.
@@ -58,7 +64,7 @@ Read `AGENTS.md` before writing any code.
 | Payout routes | Narrows the **payment gate**. Empty = every Nepal-usable route. |
 | Notifications on/off | The delivery route sends nothing while off. |
 | 1 or 2 deliveries a day, custom times | The Nepal-time schedule the delivery route obeys. |
-| Module preferences | Stored in `subscriptions` for the owner chat (earning, career, news, loksewa). |
+| Module preferences | Stored in `subscriptions` for the owner chat (earning, career, news). |
 
 These are stored in the single-row `owner_settings` table. `OWNER_AGE` and `OWNER_COUNTRY` are only
 the fallback used before the first save — no age or delivery hour is compiled into the code.
@@ -82,7 +88,9 @@ hour (±59 min), and never retries. That cannot honour arbitrary delivery times 
 day. The supported production setups are:
 
 1. **One daily delivery at a fixed hour (Hobby-compatible).** Set one delivery time and point the
-   single `/api/cron/deliver` entry in `vercel.json` at the matching UTC hour (Nepal = UTC+05:45).
+   `/api/cron/deliver` entry in `vercel.json` at the matching UTC hour (Nepal = UTC+05:45). The
+   checked-in static crons collect earning, career and news at 05:00/05:05/05:15 Nepal and deliver at
+   06:00; the saved settings still decide whether each module runs.
    The route still checks the saved time; if the cron fires early it answers `200` with
    `reason: "before_delivery_time"` and delivers nothing.
 2. **Custom times and/or twice daily (needs an external scheduler).** Keep `/api/cron/earning` on
@@ -168,13 +176,16 @@ creating the schema in the shared project.
    Project Settings → Environment Variables. No value may be prefixed
    `NEXT_PUBLIC_`.
 
-Required tables (18): `sources`, `items`, `item_modules`, `earning_opportunities`,
-`career_opportunities`, `news_clusters`, `news_briefs`, `loksewa_topics`,
-`loksewa_questions`, `loksewa_attempts`, `loksewa_reviews`, `telegram_users`,
-`subscriptions`, `runs`, `deliveries`, `ai_usage`, `dashboard_login_attempts`,
+Required tables (16): `sources`, `items`, `item_modules`, `earning_opportunities`,
+`career_opportunities`, `news_details`, `news_clusters`, `news_briefs`, `telegram_users`,
+`subscriptions`, `runs`, `deliveries`, `ai_usage`, `ai_budget`, `dashboard_login_attempts`,
 `owner_settings`.
 
-Required RPCs: `claim_delivery`, `expire_stale_delivery_leases`, `prune_operations`.
+Required RPCs: `claim_delivery`, `expire_stale_delivery_leases`, `prune_operations`,
+`reserve_ai_attempt` (plus the `set_updated_at` trigger function).
+
+The forward migration `20261207100000_remove_loksewa_add_career.sql` has **not** been applied. It
+removes the four historical Loksewa tables and the news relevance columns; apply it only after review.
 
 See `supabase/README.md` for the hosted-Postgres verification items that only a
 real project can confirm (service-role BYPASSRLS, default privileges, PostgREST
@@ -182,24 +193,21 @@ bigint handling, statement timeouts).
 
 ## Non-negotiable product rules
 
-- **Four independent modules.** A failure or disable of one module must never stop the other three.
+- **Three independent modules.** A failure or disable of one module must never stop the other two.
 - **No AI dependency for core function.** With `AI_ENABLED=false` the product still produces ranked
-  opportunities, a news digest and Lok Sewa question sets from deterministic rules.
+  earning and career opportunities and a news digest from deterministic rules.
 - **No fabricated data.** Every stored item links to a real source URL. No invented jobs, no invented
   questions, no invented statistics, no invented credentials, no invented test results.
 - **Daily cadence, not real time.** Vercel Cron on the Hobby plan runs each job once per day.
 
 ## Next step
 
-**Stage 6C — the career-opportunity module**, reusing the earning module's pipeline (collect → enrich →
-persist → deliver), plus its own `/api/cron/career` route. Stage 5 (the AI gateway) is still unbuilt and
-remains optional: every module works with `AI_ENABLED=false`.
+The implementation is complete in code. What remains needs approval and real services:
 
-Before any of that, two things are still **not verified against real services**:
+1. Apply the new migration to the shared Supabase project, then deploy.
+2. Save the settings page once and call `/api/cron/earning`, `/api/cron/career` and `/api/cron/news`
+   with the cron secret — those are the first live collections.
+3. Create the Telegram bot and register the webhook — that is the first real delivery.
 
-1. Apply the migrations to a Supabase project, deploy, then save the settings page once and call
-   `/api/cron/earning` with the cron secret — that is the first live run.
-2. Create the Telegram bot and register the webhook — that is the first real delivery.
-
-Until then, the dashboard and the scheduler are **tested, not live-verified**: they are exercised
+Until then, the dashboard, scheduler and modules are **tested, not live-verified**: they are exercised
 against the repository's database port double and a fake clock, never against Supabase or Telegram.

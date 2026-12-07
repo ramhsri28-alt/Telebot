@@ -16,7 +16,7 @@ Rule for every stage: build only that stage, meet its **done when** list, run th
 | Repository skeleton | ✅ directories + per-directory responsibility notes |
 | Project skills (5) | ✅ `.agents/skills/` |
 | `AGENTS.md` | ✅ |
-| Application code | ✅ Stages 1–3 + the Telegram delivery surface + the earning module (Stage 6A) + the private settings dashboard and owner scheduler (Stage 6B); career, news, Lok Sewa and the read-only digest dashboard are not built |
+| Application code | ✅ All three modules (earning, career, daily news), the multi-module Telegram delivery sweeper, the private settings dashboard and the owner scheduler |
 | `package.json` / dependencies | ✅ baseline + `@supabase/supabase-js`; `@electric-sql/pglite` (dev, migration tests) |
 | Supabase project, migrations | 🟡 migrations written and tested locally; ⛔ not yet applied to the shared hosted project — verify hosted migration status first |
 | Telegram bot / webhook | 🟡 implemented and unit-tested (`src/core/telegram`, `/api/telegram/webhook`, `/api/cron/deliver`); no live bot registered, no webhook set, nothing deployed |
@@ -42,14 +42,14 @@ Deliverables
 - `src/core/scheduling/cron-auth.ts` — timing-safe bearer verification, fail closed.
 - `src/app/layout.tsx`, `src/app/page.tsx` (a status page naming the four modules and their state),
   `src/app/api/health/route.ts` returning `{ ok, modules, capabilities }` with **no secret values**.
-- `src/app/api/cron/[module]/route.ts` — auth + `501 not_implemented` body; wiring only, no logic.
+- `src/app/api/cron/{earning,career,news}/route.ts` — auth + each module's own pipeline.
 - Unit tests: env validation/capabilities, cron auth, Nepal-time boundaries.
 
 Done when
 - `npx tsc --noEmit`, `npm run lint`, `npx vitest run`, `npx next build` pass; `next dev` serves `/`
   and `/api/health`.
 - `/api/health` with no env set reports all capabilities `false` and does not crash.
-- `/api/cron/earning` without a bearer token returns `401`; with the token returns `501`.
+- `/api/cron/earning` without a bearer token returns `401`; with the token it runs the module.
 - No secret appears in any client bundle (grep the build output for the key names).
 
 Risks: none significant. Do **not** add a UI kit, state manager or ORM in this stage. Vitest is the only
@@ -63,11 +63,11 @@ addition beyond the framework, and it exists because tests are a Stage 1 require
 
 Deliverables
 - `supabase/migrations/0001_init.sql` … split into reviewable files: core (`sources`, `items`),
-  module details, loksewa, operations. RLS enabled, no permissive policies.
+  module details, operations. RLS enabled, no permissive policies.
 - Indexes and unique constraints exactly as specified (they *are* the idempotency guarantee).
 - `src/core/db/client.ts` (`server-only`, service role), `src/core/db/repositories/*.ts`
-  (`itemsRepo`, `sourcesRepo`, `runsRepo`, `deliveriesRepo`, `subscriptionsRepo`, `loksewaRepo`,
-  `aiUsageRepo`) — parameterised, typed, no raw SQL strings.
+  (`itemsRepo`, `sourcesRepo`, `runsRepo`, `deliveriesRepo`, `subscriptionsRepo`, `aiUsageRepo`) —
+  parameterised, typed, no raw SQL strings.
 - `scripts/seed-sources.ts` — seeds the source list (RSS-first) as data.
 - `scripts/check-db.ts` — prints table counts and constraint presence.
 
@@ -178,9 +178,8 @@ opportunities across modules, every identity key of a group is registered, the t
 is the approved 7 days, and outbound connections are **pinned to the validated address** so DNS
 rebinding cannot redirect a fetch.
 
-Still open in this stage: the **career** module (`/api/cron/career` still answers `501`) and the first
-live run (needs a hosted database and a deployment). Both opportunity modules remain subject to the
-privacy/UI checks in the plan.
+The **career** module is now implemented with `/api/cron/career`, and `/api/cron/deliver` sweeps all
+three modules. The first live run still needs a hosted database and a deployment.
 
 Deliverables
 - `src/modules/earning-opportunities/` and `src/modules/career-opportunities/` per contract.
@@ -231,37 +230,12 @@ Open
 
 ---
 
-## Stage 7 — Module: Nayab Subba Lok Sewa + Telegram bot
+## Stage 7 — Telegram delivery (Loksewa retired)
 
-**Goal:** the study module and the delivery surface.
-
-Deliverables
-- Syllabus seed (`loksewa_topics`) transcribed from the **official** PSC curriculum, with the source URL
-  recorded; bilingual topic names.
-- Question bank: curated entries (with `provenance: curated|official_paper` + `source_url`) and a
-  deterministic template generator (`generated_from_syllabus`).
-- Spaced repetition (1/3/7/21), daily set selection (due first, then weak topics).
-- `src/core/telegram/`: `client.ts` (split at 4096, retry/429/403 handling), `router.ts`,
-  `render.ts` (blocks → HTML), command handlers.
-- `/api/telegram/webhook` (secret-token verified) and `/api/cron/loksewa` + `/api/cron/deliver`.
-- `scripts/set-telegram-webhook.ts` (owner-run, prints the exact command; performs nothing automatically).
-
-Status of the delivery half: **done ahead of the modules** — `src/core/telegram` (client, verification,
-rendering, splitting, `/start /help /status /latest /stop /resume`, idempotent delivery),
-`/api/telegram/webhook`, `/api/cron/deliver` and the `vercel.json` cron entries exist and are covered by
-75 unit tests (the suite is 263 in total). The webhook-registration script is replaced by a documented `setWebhook` call in
-`src/core/telegram/README.md`. Delivery cannot run until Stage 6 writes a `runs` row: with no run the
-route answers `409 run_missing` rather than sending an empty briefing.
-
-Done when
-- `/start`, `/today`, `/quiz`, `/progress`, `/settings` work against a **test bot** chat.
-- Answering a question persists an attempt and schedules the review; `/progress` reflects it.
-- A second `/api/cron/deliver` fire on the same day sends nothing (proven by `deliveries` row).
-- Bilingual text renders correctly in Telegram (Devanagari intact, no broken entities).
-- Generated questions are labelled as such in the message.
-
-Blocked by: **Q3** (bot token), **Q4** (message shape). Webhook registration requires a deployed URL —
-it is not done locally.
+The Telegram delivery half shipped: `src/core/telegram` (client, verification, rendering, splitting,
+`/start /help /status /latest /stop /resume`, idempotent delivery), `/api/telegram/webhook` and the
+multi-module `/api/cron/deliver` sweeper. The Loksewa study module was removed from the product; the
+forward migration `20261207100000_remove_loksewa_add_career.sql` drops its historical tables.
 
 ---
 
@@ -309,7 +283,6 @@ Done when
 | B2 | No Telegram bot token; no public URL for a webhook | Stage 7 | Owner creates the bot with @BotFather; webhook is registered only after a deploy exists |
 | B3 | Vercel Hobby cron is once/day, ±59 min, no retry | Stages 4–7 | Accept daily cadence; custom or twice-daily delivery (Stage 6B) needs Vercel Pro or an external scheduler calling `/api/cron/deliver` — documented in `README.md` |
 | B4 | Nepali sources: many lack RSS, some restrict scraping | Stage 4, 6 | Source-by-source review; feeds first; `manual` kind where unreliable |
-| B5 | Official Nayab Subba syllabus + past papers must be obtained, not assumed | Stage 7 | Fetch the PSC curriculum in Stage 7 and record its URL; do not reconstruct from memory |
 | B6 | LLM provider undecided (may stay unconfigured) | Stage 5 | Interface + fallback ship regardless; only the live adapter waits on the decision |
 | B7 | No requirement document was supplied; scope rests on this chat's brief | Everything | Confirm `REQUIREMENTS.md` §8 assumptions and answer Q1–Q6 |
 | B8 | Free-tier DB quota | Stage 2, 9 | Bounded payloads, 90-day log pruning (designed in), monitoring in `/api/health` |

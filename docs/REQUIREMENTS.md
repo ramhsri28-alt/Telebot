@@ -13,18 +13,16 @@
 
 ## 1. Problem
 
-Finding paid work, career-building programmes, and reliable Nepali exam material requires checking many
-sites every day, most of which are noisy, inconsistently formatted, partly in Nepali, and frequently
+Finding paid work and career-building programmes requires checking many sites every day, most of which are noisy, inconsistently formatted, partly in Nepali, and frequently
 updated without any notification. The result is missed deadlines and wasted hours.
 
 ## 2. Goal
 
-One private system that, every day, answers four questions:
+One private system that, every day, answers three questions:
 
 1. *What can I earn from today?*
 2. *What can move my career forward?*
 3. *What happened today that matters to me?*
-4. *What should I study today for the Nayab Subba Lok Sewa exam?*
 
 Delivery is push-first (Telegram), with a small read-only web view. The system must run unattended on
 free/cheap serverless infrastructure.
@@ -136,51 +134,17 @@ Rules that must never be violated:
   headlines retained.]**
 - Explicitly excluded: opinion/editorial as "news", entertainment gossip, unverified social posts.
 
-### 4.5 Module D — Nayab Subba Lok Sewa preparation (bilingual)
-
-- Exam target: **Nayab Subba (नायब सुब्बा)**, Non-Gazetted First Class, Public Service Commission
-  (Lok Sewa Aayog) — first and second phase, general competition.
-- Coverage map: General Knowledge & Contemporary Affairs, General Reasoning & IQ, Governance/Public
-  Administration, Constitution & Law, Accounting/Budget, Office Management, Nepali language & grammar,
-  English. **The authoritative syllabus is the one published by the Public Service Commission (Lok Sewa
-  Aayog).** The official document is fetched and stored in Stage 7; until then this map is an
-  unverified outline. It is never presented to the user as the official syllabus.
-- **Syllabus provenance is preserved, not paraphrased away.** Each stored topic keeps
-  `syllabus_source_url`, `syllabus_version`/document title, `syllabus_fetched_at` and a content
-  `syllabus_checksum`, so any topic can be traced to the official document it came from. Re-fetching a
-  changed syllabus creates a new version rather than overwriting the citation.
-- **Generated questions are labelled.** Every question row has `provenance` ∈
-  `official_paper | generated_from_syllabus | curated`, plus `syllabus_topic_id` and `source_url` when
-  applicable. Generated practice is shown with a visible label in both languages ("Practice question —
-  generated from the syllabus, not an official past paper") and is never mixed into a set presented as
-  real past-paper material.
-- Daily output: a small set (target 5–10) of MCQs with 4 options, correct answer, and a short
-  explanation **in both Nepali and English**, tagged by subject and topic.
-- Progress: track answered questions, accuracy per topic, and a simple spaced-repetition schedule
-  (1/3/7/21 day review).
-- Practice flow inside Telegram: `/quiz` serves questions as inline buttons; the answer is revealed with
-  an explanation; results are stored per chat.
-- Honesty constraints: official past-paper questions may only be included when the actual text is
-  retrieved from a public source; otherwise content is generated from syllabus topics and **labelled
-  "practice (generated from syllabus)"**. Never present generated text as an actual past paper.
-
-### 4.6 Delivery surface
+### 4.5 Delivery surface
 
 **Telegram bot (primary)**
 
 | Command | Behaviour |
 |---|---|
-| `/start` | Register chat, default subscriptions, language, help |
+| `/start` | Register the owner chat and enable earning, career and news |
 | `/help` | Command list |
-| `/settings` | Show/edit module subscriptions |
-| `/today` | Combined digest of subscribed modules |
-| `/earn` | Earning opportunities |
-| `/career` | Career opportunities |
-| `/news` | News digest |
-| `/quiz` | Interactive Lok Sewa practice |
-| `/progress` | Study and accuracy stats |
-| `/lang ne\|en` | Preferred language for generated text **[ASSUMPTION: bilingual content always shows both scripts for exam items]** |
-| `/pause`, `/resume` | Stop/start daily pushes |
+| `/status` | Run, delivery and notification state per module |
+| `/latest [earning\|career\|news]` | The latest stored briefing |
+| `/stop`, `/resume` | Pause or restore daily pushes for all three modules |
 
 - Daily push: one scheduled message per module (or one combined message), respecting per-chat
   subscription and a quiet-hours window (Nepal time).
@@ -223,7 +187,7 @@ ARCHITECTURE §6.1). Operation records (`runs`, `deliveries`, `ai_usage`) are ke
 
 Sources must be **declarative and editable without code changes** (add a row, not a redeploy) wherever
 the fetch method is generic (RSS/JSON/HTML-list). Items, module details, subscriptions, deliveries,
-quiz attempts, AI usage and run records are persisted. Retention: kept indefinitely for items and study
+delivery attempts, AI usage and run records are persisted. Retention: kept indefinitely for items and study
 progress; delivery and run logs pruned after 90 days **[ASSUMPTION]**.
 
 ## 7. Non-goals (explicitly out of scope for v1)
@@ -235,18 +199,17 @@ progress; delivery and run logs pruned after 90 days **[ASSUMPTION]**.
 - Chat-style free-form assistant over the whole corpus.
 - Content authors' images, audio, or video processing.
 - Guaranteed Nepali→English translation quality; translation is best-effort and labelled.
-- Any claim of official affiliation with Lok Sewa Aayog or any employer.
+- Any claim of official affiliation with an employer or opportunity provider.
 
 ## 8. Assumptions to confirm
 
 1. Single owner + at most a handful of opt-in chats; no auth system beyond a private access mechanism.
 2. Free-tier deployment: Vercel **Hobby** (daily cron, once per day) and Supabase **free** (≈500 MB DB).
    If hourly freshness is required, the plan must change (Pro cron or an external scheduler).
-3. English-first UI text, bilingual exam content (Nepali + English).
+3. English-first UI text; source headlines keep their original language.
 4. Nepal time (UTC+05:45) is the calendar basis for "today"; storage and cron are UTC.
 5. The LLM is optional and may remain unconfigured indefinitely.
 6. Sources are public web pages and feeds; no licensed or paid data feeds.
-7. "Nayab Subba" means the PSC Non-Gazetted First Class general-competition post.
 
 ## 9. Open questions (blocking only their own stage)
 

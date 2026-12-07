@@ -55,13 +55,13 @@ src/modules/daily-news/
   contract.ts        Module id "news", zod schemas, RawNewsItem, EnrichedNews, NewsCluster, NewsBrief
   sources.ts         declarative RSS-first source list (Nepal, world, tech, AI, science, business)
   collect.ts         fetch + parse + normalise → RawNewsItem[]
-  enrich.ts          canonicalise, dedupe, cluster, classify, summarise, loksewa relevance, score
+  enrich.ts          canonicalise, dedupe, cluster, classify, summarise, score
   persist.ts         upsert items / item_modules / news_details / news_clusters / news_briefs
   deliver.ts         render + send via core/telegram (own query, own renderer)
   render.ts          pure: clusters → RenderBlock[] (bilingual headline + summary + source + date)
   index.ts           public surface: runNewsModule(), types, exports
   contract.test.ts   schema + category + language validation
-  enrich.test.ts     dedupe, clustering, classification, summary trimming, loksewa relevance rules
+  enrich.test.ts     dedupe, clustering, classification, summary trimming
   persist.test.ts    idempotent upserts against the DB port double
   pipeline.test.ts   collect→enrich→persist→deliver with fixtures
 
@@ -90,12 +90,11 @@ summary_ne     text
 publisher      text            -- outlet name (also derivable from sources.name)
 source_url     text not null   -- original article URL (http/https only)
 published_at   timestamptz
-loksewa_relevance text         -- nullable; short note only when genuinely relevant
 created_at, updated_at
 ```
 
 Constraints: `category` allow-list; `source_url ~* '^https?://'`; `char_length(summary_*) <= 600`;
-`loksewa_relevance is null or char_length(loksewa_relevance) <= 300`. RLS enabled, no permissive policy,
+RLS enabled, no permissive policy,
 service-role only — the same pattern as every existing table. **No existing table is altered.**
 
 Reused without change:
@@ -121,7 +120,7 @@ Each digest entry carries exactly the requested fields:
 | Original source URL | `news_details.source_url` / `items.canonical_url` |
 | Publication date | `news_details.published_at` / `items.published_at` |
 | Category | `news_details.category` (Nepal, World, Technology, AI, Science, Business) |
-| Loksewa relevance | `news_details.loksewa_relevance` — only when a real keyword/topic match (constitution, public
+| Source fidelity | The original headline, URL and date are stored verbatim; AI text is in separate columns.
   administration, economics, science & technology, current affairs) exists; otherwise `null`, never padded |
 
 **Bilingual honesty:** a headline is shown in the language the source published it. A translation is shown
@@ -164,7 +163,7 @@ never `failed`, while at least one source succeeds.
 4. Classify category with a deterministic bilingual keyword lexicon; tie broken by the source's default
    category. No AI required.
 5. Summary: take the source's description, strip boilerplate/HTML, keep the first 1–2 sentences (≤ 400 chars).
-6. Loksewa relevance: only when the item's tokens overlap a fixed syllabus topic lexicon; produce a short,
+6. Summary: only from the source description; never invent one.
    cited note; otherwise `null`.
 7. Score: recency half-life 12 h × source trust × category weight (shared `shared/utils/scoring.ts`).
 
@@ -198,7 +197,7 @@ recovered as `failed` then retried; a `sent` delivery is terminal.
 
 - `GET /api/news` — read-only, `no-store`, guarded by the existing dashboard session (`guardDashboardRequest`).
   Returns today's `news_briefs.payload` (or the latest stored brief) — clusters, bilingual headlines,
-  summaries, publisher, source URL, date, category, loksewa note.
+  summaries, publisher, source URL, date and category.
 - `src/app/dashboard/news/page.tsx` — server-rendered read-only digest behind `/login`; no writes. The
   settings page remains the only write surface.
 - Telegram `/latest` for news: extend `core/telegram/router` with a `news` command that reads the stored
@@ -223,7 +222,6 @@ existing migrations, `supabase/migrations/*` already applied, RLS policies, `own
 | No genuine bilingual counterpart | Cannot show both headlines | Show the source language verbatim; never machine-invent a translation |
 | Title-similarity clustering merges distinct stories | Wrong lead story | Threshold 0.6 + 7-day window, module-scoped, lead by trust/recency; manual review note |
 | Duplicate syndicated copies | Repeated entries | Canonical URL + identity key + title dedupe; cluster notes "N sources" |
-| Loksewa relevance over-claimed | Misleading study signal | Strict lexicon match; `null` when not genuinely relevant; note is short and cited |
 | Hobby once-per-day cron | Late/missed digest | ±59 min buffer, idempotent run, catch-up ≤ 3 days, "latest available" content |
 | Free-tier storage growth | Quota | `items.body_excerpt` ≤ 4 KB, no full article bodies, `raw` size-capped, 90-day log pruning |
 | Devanagari encoding | Garbled Nepali | UTF-8 everywhere, `language` column, Devanagari fixtures in tests |
@@ -242,7 +240,7 @@ existing migrations, `supabase/migrations/*` already applied, RLS policies, `own
 4. **Contract + sources** — `contract.ts`, `sources.ts`; tests for schema, category and language validation.
 5. **Collect** — `collect.ts` reusing `http`, `robots`, `parseSourceBody`; tests with RSS/Atom fixtures
    (including Devanagari and malformed feeds).
-6. **Enrich** — `enrich.ts` (dedupe, clustering, classification, summary, loksewa relevance, score); unit tests.
+6. **Enrich** — `enrich.ts` (dedupe, clustering, classification, summary, score); unit tests.
 7. **Persist** — `persist.ts` (items → memberships → details → clusters → brief); idempotency tests.
 8. **Render + deliver** — `render.ts`, `deliver.ts`, news query; tests for split-at-4096 and no duplicate send.
 9. **Pipeline** — `index.ts` `runNewsModule()` with stale recovery, catch-up and self-delivery; tests.

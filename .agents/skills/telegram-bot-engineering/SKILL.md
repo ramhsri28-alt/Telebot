@@ -71,7 +71,7 @@ sendMessage({ chat_id, text, parse_mode: "HTML", disable_web_page_preview: true 
 
 - `callback_data` ≤ 64 bytes: use short opaque ids (`q:<uuid>:a:<index>`), never the answer text.
 - Always `answerCallbackQuery` (even on error) so the spinner stops.
-- Record the attempt once: unique `(chat_id, question_id)` in `loksewa_attempts`; a second tap on the same
+- Record a command or delivery attempt once; unique keys make a second tap or delivery fire a no-op.
   question edits the message to show the existing result instead of re-scoring.
 
 ## Testing without a live bot

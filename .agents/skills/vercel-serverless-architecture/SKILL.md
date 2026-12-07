@@ -29,7 +29,7 @@ description: Design, add or review Next.js App Router code that runs on Vercel s
 | All plans: 100 cron jobs/project | One route per module — do not merge four modules into one expression |
 
 Current schedule (see `docs/ARCHITECTURE.md` §7): news `15 0`, earning `30 0`, career `45 0`,
-loksewa `0 1`, deliver `15 1` — all daily UTC.
+earning `15 23`, career `20 23`, news `30 23`, deliver `15 0` — all daily UTC.
 
 ## Route handler pattern
 

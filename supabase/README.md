@@ -1,6 +1,6 @@
 # `supabase` — database migrations
 
-Status: **15 ordered migrations written** (Stages 2–3, 6A/6B, 8.1, 8.5 and the 8.5 review). They have
+Status: **17 ordered migrations written** (Stages 2–3, 6A/6B, 8.1, 8.5, automation schedules and the Career/Loksewa-removal migration). They have
 been executed twice against an in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including
 the grant checks, the settings/slot constraints, the news tables and a concurrent burst against the AI
 budget reservation. They have **not** yet been applied to the shared hosted Supabase project; verify the
@@ -16,7 +16,7 @@ another Supabase project for testing or for an individual branch.
 | `20261204090000_helpers.sql` | `set_updated_at()` trigger function |
 | `20261204090100_sources_items.sql` | `sources`, `items` (global identity), `item_modules` (membership + eligibility) |
 | `20261204090200_module_details.sql` | `earning_opportunities`, `career_opportunities`, `news_clusters`, `news_briefs` |
-| `20261204090300_loksewa.sql` | topics, questions (provenance-guarded), attempts, reviews |
+| `20261204090300_loksewa.sql` | Historical only: Loksewa tables, created here and removed by the later forward migration. |
 | `20261204090400_operations.sql` | `telegram_users`, `subscriptions`, `runs`, `deliveries` + `claim_delivery()`, `ai_usage`, `dashboard_login_attempts` |
 | `20261204090500_indexes.sql` | query-shaped indexes |
 | `20261204090600_rls.sql` | RLS on every table, no permissive policy, no anon/authenticated privileges |
@@ -28,6 +28,8 @@ another Supabase project for testing or for an individual branch.
 | `20261206090000_news_details.sql` | `news_details` (1:1 with `items`): category allow-list, http(s) source URL, headline-presence guard, RLS on, service-role grant |
 | `20261206091000_news_details_ai.sql` | Additive `*_ai` columns on `news_details` plus provenance and length constraints; AI output never overwrites the source text |
 | `20261206092000_ai_usage_reservation.sql` | `ai_budget` (one counter row per budget window, RLS on) and `reserve_ai_attempt(...)`: atomic daily AI cap, revoked from `PUBLIC`, granted to `service_role` |
+| `20261207090000_automation_schedules.sql` | Owner-controlled earning/news collection schedules on `owner_settings` |
+| `20261207100000_remove_loksewa_add_career.sql` | Adds career eligibility columns and schedule, removes news Loksewa fields, drops the four Loksewa tables. **Not applied to hosted Supabase.** |
 
 ## Conventions
 
@@ -68,7 +70,8 @@ another Supabase project for testing or for an individual branch.
 ## Still needs hosted Postgres verification
 
 The local PGlite run proves the SQL, constraints, indexes and grant statements, but **not** Supabase's
-environment. Before trusting the hosted schema, verify on the real project:
+environment. The Career/Loksewa-removal migration is deliberately unapplied; verify it against the shared
+project only after approval. Before trusting the hosted schema, verify on the real project:
 
 1. **`service_role` BYPASSRLS.** The migration grants table/sequence/function privileges and creates the
    role locally without BYPASSRLS. Supabase's own `service_role` has the attribute; RLS-enabled tables
@@ -95,3 +98,11 @@ environment. Before trusting the hosted schema, verify on the real project:
    fresh window and confirm exactly one row is returned; the local PGlite run is single-connection, so it
    proves the counter logic but not cross-connection locking. Also confirm `ai_budget` is reachable by
    `service_role` and returns nothing without it.
+
+8. **Career columns and scheduled collection.** Confirm `career_opportunities` has `min_age`,
+   `country_scope`, `payment_methods` and `eligibility_verdicts`, and `owner_settings` has
+   `career_collection_enabled` / `career_collection_time`. Confirm the four Loksewa tables and the
+   `news_details.loksewa_*` columns are gone only after the removal migration is approved and applied.
+9. **Daily News delivery.** `news_briefs.module` allows `earning`, `career` and `news`, and the delivery
+   RPC's unique key includes `slot`. A late delivery reads the same `(module, run_key)` brief that
+   collection wrote, so verify one collection followed by a later `/api/cron/deliver` fire.

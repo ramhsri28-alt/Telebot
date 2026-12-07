@@ -58,14 +58,14 @@ No queue, no worker, no cache service, no cron daemon of our own. Everything is 
 ```
 src/
   app/                         Next.js App Router — thin request/response layer
-    api/cron/[module]/route.ts Cron entry point per module (auth: CRON_SECRET)
+    api/cron/{earning,career,news}/ One collection route per module (auth: CRON_SECRET)
     api/telegram/webhook/      Telegram update entry point (auth: secret token header)
     api/items/                 Read JSON API for the dashboard
     api/health/                Liveness + configuration report (no secrets)
     (dashboard)/               Server-rendered read-only views
   modules/                     Feature modules (independent)
     earning-opportunities/  career-opportunities/
-    daily-news/             loksewa-nayab-subba/
+    daily-news/
   core/                        Shared kernel (no feature knowledge)
     ai-gateway/                Provider abstraction + deterministic fallback
     db/                        Supabase client, typed repositories, query helpers
@@ -96,7 +96,7 @@ Every module implements the same interface. This is the whole coupling surface.
 ```ts
 // src/modules/<module>/contract.ts
 export interface Module<TRaw, TItem extends BaseItem> {
-  id: ModuleId;                     // "earning" | "career" | "news" | "loksewa"
+  id: ModuleId;                     // "earning" | "career" | "news"
   label: string;                    // human label, both languages
   collect(ctx: RunContext): Promise<CollectOutcome<TRaw>>;
   enrich(raw: TRaw[], ctx: RunContext): Promise<TItem[]>;
@@ -197,12 +197,6 @@ generated digest per date. Deterministic digest = top-ranked cluster headlines +
 the lead article, with a "N sources" note. Clustering: title token Jaccard ≥ 0.6 plus same-day window,
 or shared canonical URL after tracking-parameter stripping.
 
-**loksewa-nayab-subba** — tables `loksewa_topics` (syllabus tree, bilingual), `loksewa_questions`
-(bilingual stem/options/explanation, subject, topic, difficulty, `provenance`:
-`official_paper|generated_from_syllabus|curated`), `loksewa_attempts` (chat, question, chosen, correct,
-answered_at), `loksewa_reviews` (question, due_at, interval_index, ease). Daily set = due reviews first,
-then new questions weighted toward weak topics. Deterministic generator: template + curated fact bank
-per topic; AI generator (if enabled) must pass the structural validator and be labelled generated.
 
 ---
 
@@ -354,11 +348,7 @@ Module queries join `items` ↔ `item_modules` and filter by `module`.
 `items.cluster_id`. `news_briefs` (`digest_date, module, payload jsonb, item_ids uuid[], created_at`,
 unique `(digest_date, module)`).
 
-**Lok Sewa**: `loksewa_topics` (`subject, topic, topic_ne, weight, parent_id`), `loksewa_questions`
-(`topic_id, difficulty, stem_ne, stem_en, options jsonb, correct_index, explanation_ne, explanation_en,
-provenance, source_url`), `loksewa_attempts` (`chat_id, question_id, chosen_index, is_correct,
-answered_at`), `loksewa_reviews` (`chat_id, question_id, due_at, interval_index, streak`,
-unique `(chat_id, question_id)`).
+
 
 ### 6.2 Operations tables
 
@@ -457,15 +447,17 @@ Either way each chat receives exactly one message per module per date.
 
 | Cron expression (UTC) | NPT | Route | Purpose |
 |---|---|---|---|
-| `15 0 * * *` | 06:00 | `/api/cron/daily-news` | News collect + digest + prune |
-| `30 0 * * *` | 06:15 | `/api/cron/earning` | Earning opportunities |
-| `45 0 * * *` | 06:30 | `/api/cron/career` | Career opportunities |
-| `0 1 * * *` | 06:45 | `/api/cron/loksewa` | Daily question set + review scheduling |
-| `15 1 * * *` | 07:00 | `/api/cron/deliver` | Sweep: send every ready, unclaimed module message |
+| `15 23 * * *` | 05:00 | `/api/cron/earning` | Earning opportunities |
+| `20 23 * * *` | 05:05 | `/api/cron/career` | Career opportunities |
+| `30 23 * * *` | 05:15 | `/api/cron/news` | News collect + digest + prune |
+| `15 0 * * *` | 06:00 | `/api/cron/deliver` | Sweep: send every ready, unclaimed module message |
+
+The static crons are a first-deployment fallback. Once Vercel OIDC schedules are available, the saved
+settings sync the three collection jobs, and the deliver sweep reconciles them once per fire.
 
 Separation rationale: collection is fetch-bound and failure-prone; delivery is message-bound and must
 succeed even if one module's collection failed (it sends whatever is stored for today, and says so).
-A single combined cron would couple four failure domains.
+A single combined cron would couple three failure domains.
 
 ### 7.3 Readiness, recovery and duplicate prevention
 

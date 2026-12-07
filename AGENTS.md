@@ -2,23 +2,20 @@
 
 Operating rules for any agent or human contributing to this repository.
 Read this file completely before writing code. Then read
-`docs/ARCHITECTURE.md` and `docs/IMPLEMENTATION_PLAN.md`.
+`docs/ARCHITECTURE.md` and `docs/IMPLEMENTATION_PLAN.md`. The former Loksewa module is historical only.
 
-> **Current state:** **Stages 1–3** are implemented — Next.js + TypeScript app, Zod-validated env,
-> `/api/health`, an authenticated cron stub, the SQL schema in `supabase/migrations/`, the typed
-> repository layer in `src/core/db/`, and the shared kernel (`src/core/research` fetching/parsing/
-> dedupe, `src/core/eligibility`, `src/core/selection`, `src/core/scheduling`). The **Telegram surface**
-> is implemented (`src/core/telegram`, `/api/telegram/webhook`, `/api/cron/deliver`) and unit-tested, and
-> so is the **earning-opportunity module (Stage 6A)** — `src/modules/earning-opportunities` with its own
-> `/api/cron/earning` route — and the **private settings dashboard (Stage 6B)**: `/login` + `/dashboard`,
-> `PATCH /api/dashboard/settings`, the single-row `owner_settings` table, and a Nepal-time delivery
-> scheduler (`core/scheduling/delivery-plan.ts`) that `/api/cron/{earning,deliver}` obey. No bot is
-> registered, nothing is deployed, and no source has been fetched against the hosted database, so
-> everything is **tested but not live-verified**. One shared Supabase project is used by `main` and every
-> feature branch; migrations have **not** yet been applied to it. Verify the hosted migration status
-> against that project before applying anything. The career, news and Lok Sewa modules and the read-only
-> digest dashboard are
-> **not** implemented. Do not build a module ahead of its approved stage.
+> **Current state:** All three active modules — **earning**, **career** and **daily news** — are
+> implemented in `src/modules/`, each with its own cron route. The **Telegram surface** (`/api/telegram/webhook`,
+> `/api/cron/deliver`) is a multi-module sweeper that delivers each module independently and idempotently.
+> The **private settings dashboard** (`/login`, `/dashboard`, `/dashboard/news`) and the Nepal-time
+> scheduler are implemented. No bot is registered, nothing is deployed, and no source has been fetched
+> against the hosted database, so everything is **tested but not live-verified**. One shared Supabase
+> project is used by `main` and every feature branch; migrations have **not** yet been applied to it.
+> Verify the hosted migration status against that project before applying anything.
+>
+> **Loksewa/Nayab Subba was removed from the product.** Historical migration files remain for audit,
+> and the forward migration `20261207100000_remove_loksewa_add_career.sql` drops its tables and news
+> fields. Do not add it back to active code, settings, prompts, docs, or the UI.
 >
 > Owner settings supersede the environment: `OWNER_AGE` / `OWNER_COUNTRY` are first-run fallbacks only,
 > and no delivery hour or age may be hardcoded in a route, module or message.
@@ -31,14 +28,13 @@ A personal, single-owner utility that runs on a **daily** schedule, collects pub
 the web, normalises and de-duplicates it, optionally enriches it with an LLM, and delivers it to the
 owner through a **Telegram bot** and a small web dashboard.
 
-### The four modules (independent, each deployable and pausable on its own)
+### The three modules (independent, each deployable and pausable on its own)
 
 | Module | Directory | Purpose |
 |---|---|---|
 | Earning opportunities | `src/modules/earning-opportunities` | Paid work: remote jobs, freelance gigs, grants, bounties, competitions with prizes |
 | Career building | `src/modules/career-opportunities` | Unpaid/indirect value: internships, scholarships, fellowships, conferences, volunteering |
 | Daily news | `src/modules/daily-news` | Curated daily digest (Nepal + world + tech/opportunity-relevant) |
-| Nayab Subba Lok Sewa | `src/modules/loksewa-nayab-subba` | Bilingual (नेपाली / English) exam prep: MCQs, explanations, syllabus tracking |
 
 ### Architecture in one paragraph
 
@@ -110,8 +106,7 @@ always has a deterministic non-AI path. `src/core/telegram` is the only place th
 - Every AI **attempt** (including failures, timeouts, invalid output and the repair retry) is reserved in
   `ai_usage` and counted in `ai_budget` against the Nepal-day budget. The reservation is atomic (one SQL
   function, never a read-then-write); if it cannot be made, the provider is not called.
-- Never store derived text without `ai_enriched`/`source` provenance flags. Generated Lok Sewa questions
-  always carry `provenance` and a syllabus topic citation.
+- Never store derived text without `ai_enriched`/`source` provenance flags.
 
 ### Errors, logging
 
@@ -229,8 +224,8 @@ These are hard requirements, not suggestions.
 - Bilingual output must be genuine (Devanagari for Nepali, not transliteration) and must be labelled
   by language. If a Nepali translation is unavailable, show the source language — never machine-invent
   a translation and present it as official exam content.
-- Lok Sewa questions must be traceable to a syllabus topic and a cited public source, or be clearly
-  marked as practice material generated from that topic — never presented as real past-paper questions.
+- A career listing whose age or country rule is not stated must be labelled **needs confirmation**,
+  never presented as confirmed eligibility.
 
 ### Prohibited without explicit user approval
 
@@ -260,4 +255,3 @@ Load the relevant skill from `.agents/skills/` before working in its area:
 | `reliable-web-research` | Adding or changing a source, parser, or fetch/retry behaviour |
 | `ai-provider-integration` | Touching the gateway, adding a provider, changing prompts or fallbacks |
 | `telegram-bot-engineering` | Commands, webhook handling, message rendering, delivery |
-| `nepal-opportunity-and-loksewa-research` | Nepali sources, syllabus coverage, bilingual content rules |
