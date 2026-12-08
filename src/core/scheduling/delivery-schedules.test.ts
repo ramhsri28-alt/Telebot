@@ -89,7 +89,7 @@ beforeEach(() => {
   calls.deleted = [];
   calls.enabled = [];
   calls.failCreate = false;
-  process.env.VERCEL_OIDC_TOKEN = "test-oidc-token";
+  process.env.VERCEL = "1";
 });
 
 afterEach(() => {
@@ -105,7 +105,7 @@ async function sync() {
 
 describe("syncDeliverySchedules", () => {
   it("is a no-op outside Vercel, where there is no scheduler to call", async () => {
-    delete process.env.VERCEL_OIDC_TOKEN;
+    delete process.env.VERCEL;
     const { syncDeliverySchedules } = await sync();
     const result = await syncDeliverySchedules({
       notificationsEnabled: true,

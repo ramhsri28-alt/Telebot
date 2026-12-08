@@ -41,7 +41,7 @@ const ORIGINAL = { ...process.env };
 
 beforeEach(() => {
   CallsReset();
-  process.env.VERCEL_OIDC_TOKEN = "test-oidc-token";
+  process.env.VERCEL = "1";
 });
 
 afterEach(() => {
@@ -62,7 +62,7 @@ function CallsReset() {
 
 describe("syncAutomationSchedules", () => {
   it("is a no-op outside Vercel", async () => {
-    delete process.env.VERCEL_OIDC_TOKEN;
+    delete process.env.VERCEL;
     const { syncAutomationSchedules } = await import("./automation-schedules");
     const result = await syncAutomationSchedules(SETTINGS);
     expect(result).toEqual({ ok: true, synced: false, warnings: [] });

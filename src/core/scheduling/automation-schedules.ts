@@ -124,15 +124,18 @@ async function removeSchedule(client: SchedulesClient, name: string): Promise<vo
 }
 
 /**
- * Resolves the schedules client, or explains why there is nothing to sync. The
- * Vercel Schedules SDK authenticates with the deployment OIDC token; outside
- * Vercel (local development and tests) the saved settings remain the source of
- * truth and are applied by the next save that runs inside Vercel.
+ * Resolves the schedules client, or explains why there is nothing to sync.
+ *
+ * The decision is "am I running on Vercel", not "is a particular env var set":
+ * running locally there is no scheduler to talk to, while on Vercel a missing or
+ * rejected credential must surface as a warning rather than a silent no-op that
+ * lets a save look applied when nothing was scheduled. The SDK resolves its own
+ * OIDC token.
  */
 async function loadSchedulesClient(): Promise<
   { ok: true; client: SchedulesClient } | { ok: false; warning: string }
 > {
-  if (!process.env.VERCEL_OIDC_TOKEN) {
+  if (!process.env.VERCEL) {
     return { ok: false, warning: "scheduler_not_available_outside_vercel" };
   }
 
