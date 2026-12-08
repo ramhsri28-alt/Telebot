@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { getConfigResult } from "@/core/config/env";
 import {
   COLLECTION_STATE_LABELS,
@@ -59,6 +61,11 @@ export default async function HomePage() {
         <p className="lede">
           Paid work you are eligible for, career-building opportunities, and the news that matters —
           delivered over Telegram with original source links.
+        </p>
+        <p className="muted">
+          <Link href="/dashboard">Owner settings and schedules</Link> — the private area where
+          collection times, delivery times and eligibility are set. It always asks for the owner
+          password first.
         </p>
       </header>
 
