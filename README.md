@@ -63,7 +63,7 @@ Read `AGENTS.md` before writing any code.
 | Country (ISO alpha-2) | The **country gate**. |
 | Payout routes | Narrows the **payment gate**. Empty = every Nepal-usable route. |
 | Notifications on/off | The delivery route sends nothing while off. |
-| 1 or 2 deliveries a day, custom times | The Nepal-time schedule the delivery route obeys. |
+| 1 or 2 deliveries a day, custom times | The Nepal-time schedule the delivery route obeys, registered with Vercel Schedules when you save. |
 | Module preferences | Stored in `subscriptions` for the owner chat (earning, career, news). |
 
 These are stored in the single-row `owner_settings` table. `OWNER_AGE` and `OWNER_COUNTRY` are only
@@ -80,36 +80,43 @@ slot becomes due at its configured time and stays due for the rest of the Nepali
 scheduler still delivers. Each delivery is claimed per `(chat, module, Nepal day, slot)`, so a second
 delivery the same day is a separate message and a repeat fire in the same slot sends nothing.
 
-### Production scheduling (the Hobby limitation, honestly)
+### Production scheduling (Vercel Schedules)
 
-Vercel Cron on the **Hobby** plan runs each expression **at most once per day**, inside the scheduled
-hour (±59 min), and never retries. That cannot honour arbitrary delivery times or two deliveries a
+The delivery and collection times are **not** cron expressions in `vercel.json`. `/dashboard` saves them
+to `owner_settings`, and `saveOwnerSettings()` registers them with **Vercel Schedules** at save time:
 
-day. The supported production setups are:
+| Saved setting | Schedule name | Target |
+|---|---|---|
+| delivery times | `telebot-delivery-slot-1`, `telebot-delivery-slot-2` | queue `telebot-delivery` → `GET /api/cron/deliver` |
+| earning / career / news collection times | `telebot-*-collection` | queue `telebot-automation` → the module route |
 
-1. **One daily delivery at a fixed hour (Hobby-compatible).** Set one delivery time and point the
-   `/api/cron/deliver` entry in `vercel.json` at the matching UTC hour (Nepal = UTC+05:45). The
-   checked-in static crons collect earning, career and news at 05:00/05:05/05:15 Nepal and deliver at
-   06:00; the saved settings still decide whether each module runs.
-   The route still checks the saved time; if the cron fires early it answers `200` with
-   `reason: "before_delivery_time"` and delivers nothing.
-2. **Custom times and/or twice daily (needs an external scheduler).** Keep `/api/cron/earning` on
-   Vercel and call `GET /api/cron/deliver` from a scheduler that can run every 10–15 minutes (for
-   example GitHub Actions on a schedule, cron-job.org, or a Vercel Pro cron). Send the same header
-   the Vercel cron sends:
+Saving 06:00 → 08:00 **updates the existing schedule in place** (no duplicate job), reducing two
+deliveries to one deletes the second slot, and turning notifications off deletes both. A save made while
+the Schedules API is unreachable keeps the settings authoritative and returns a
+`delivery_schedule_sync_failed` / `automation_schedule_sync_failed` warning instead of pretending the
+scheduler moved.
 
-   ```bash
-   curl -sS -H "Authorization: Bearer $CRON_SECRET" \
-     "https://<your-app>/api/cron/deliver"
-   ```
+**Hobby limits that shaped this.** Legacy Vercel Cron on Hobby runs each expression **at most once a
+day**, anywhere inside the scheduled hour (±59 min), UTC only, with no retries — it cannot express an
+arbitrary time or two deliveries a day. [Vercel Schedules](https://vercel.com/docs/schedules/limits)
+(beta, available on Hobby) allows cron expressions down to every 15 minutes inside a fixed 15-minute
+jitter window, up to 1,000 schedules per team, 500 dynamic schedule creations and 5,000 runs per
+billing period. Two delivery runs a day fits comfortably; a schedule may fire up to 15 minutes after
+the saved minute, and `planDelivery` treats a slot as due for the rest of the Nepal day, so a late fire
+still delivers.
 
-   The endpoint is cheap and idempotent: outside a due slot it returns immediately, and inside a
-   slot the claim makes the second call a no-op. Nothing else needs to change.
-3. **Vercel Pro** raises the frequency limit; the same route and settings then work without an
-   external scheduler.
+**The static crons remain a trigger, not the schedule.** `vercel.json` still declares
+`/api/cron/deliver` at `15 0 * * *` (06:00 NPT) and the three collection times. The route re-reads the
+saved time, so the 06:00 fire answers `before_delivery_time` when a later slot was saved and can never
+send early. They exist to boot the first deployment (before the first save syncs anything) and to
+deliver a due slot if a dynamic schedule could not be created.
 
-The app never pretends a single Hobby cron can do sub-daily work: if the schedule and the cron
-disagree, the saved setting wins and the route says why it did not send.
+An external scheduler still works unchanged: the route is cheap and idempotent outside a due slot.
+
+```bash
+curl -sS -H "Authorization: Bearer $CRON_SECRET" \
+  "https://<your-app>/api/cron/deliver"
+```
 
 ## Documents
 

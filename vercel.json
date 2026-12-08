@@ -26,6 +26,14 @@
           "topic": "telebot-automation"
         }
       ]
+    },
+    "src/app/api/queues/delivery/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "telebot-delivery"
+        }
+      ]
     }
   }
 }

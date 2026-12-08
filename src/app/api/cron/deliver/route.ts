@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 
 import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
-import { syncAutomationSchedules } from "@/core/scheduling/automation-schedules";
+import {
+  syncAutomationSchedules,
+  syncDeliverySchedules,
+} from "@/core/scheduling/automation-schedules";
 import { resolveDeliveryRunKey } from "@/core/scheduling/delivery-lookback";
 import { planDelivery } from "@/core/scheduling/delivery-plan";
 import { verifyCronAuth } from "@/core/scheduling/cron-auth";
@@ -94,6 +97,18 @@ export async function GET(request: Request) {
     logger.warn({ warnings: scheduleSync.warnings }, "deliver_schedule_sync_failed");
   }
 
+  // Reconcile the delivery slots too, so a deployment or a save made while the
+  // scheduler was unreachable corrects itself on the next fire. This is a no-op
+  // outside Vercel and never sends anything by itself.
+  const deliverySync = await syncDeliverySchedules({
+    notificationsEnabled: settings.data.notificationsEnabled,
+    deliveriesPerDay: settings.data.deliveriesPerDay,
+    deliveryTimes: settings.data.deliveryTimes,
+  });
+  if (!deliverySync.ok) {
+    logger.warn({ warnings: deliverySync.warnings }, "deliver_slot_schedule_sync_failed");
+  }
+
   const plan = planDelivery(now, {
     notificationsEnabled: settings.data.notificationsEnabled,
     deliveriesPerDay: settings.data.deliveriesPerDay,
@@ -102,7 +117,14 @@ export async function GET(request: Request) {
 
   if (plan.action === "disabled") {
     return NextResponse.json(
-      { ok: true, delivered: false, runKey, reason: plan.reason, scheduleSync },
+      {
+        ok: true,
+        delivered: false,
+        runKey,
+        reason: plan.reason,
+        scheduleSync,
+        deliveryScheduleSync: deliverySync,
+      },
       { status: 200, headers: { "cache-control": "no-store" } },
     );
   }
@@ -117,6 +139,7 @@ export async function GET(request: Request) {
         nextTime: plan.nextTime,
         waitMinutes: plan.waitMinutes,
         scheduleSync,
+        deliveryScheduleSync: deliverySync,
       },
       { status: 200, headers: { "cache-control": "no-store" } },
     );
@@ -215,6 +238,7 @@ export async function GET(request: Request) {
       scheduledTime: plan.scheduledTime,
       lateMinutes: plan.lateMinutes,
       scheduleSync,
+      deliveryScheduleSync: deliverySync,
       modules: results,
       ...(settled
         ? {}

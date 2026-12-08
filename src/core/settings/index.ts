@@ -19,7 +19,10 @@ import {
   type OwnerProfile,
 } from "@/core/eligibility";
 import { collectionOrderWarnings } from "@/core/scheduling/automation-window";
-import { syncAutomationSchedules } from "@/core/scheduling/automation-schedules";
+import {
+  syncAutomationSchedules,
+  syncDeliverySchedules,
+} from "@/core/scheduling/automation-schedules";
 import { err, fail, ok, type Result } from "@/shared/types/result";
 import { MODULE_IDS, type ModuleId } from "@/shared/types/modules";
 import {
@@ -260,6 +263,18 @@ export async function saveOwnerSettings(
   });
   const warnings: string[] = [...syncResult.warnings];
   if (!syncResult.ok) warnings.push("automation_schedule_sync_failed");
+
+  // The delivery times are applied the same way: the saved slots become real
+  // scheduler entries, so changing 06:00 to 08:00 moves production delivery
+  // without a redeployment. A failure keeps the saved settings authoritative and
+  // is reported instead of being hidden.
+  const deliverySync = await syncDeliverySchedules({
+    notificationsEnabled: settings.notificationsEnabled,
+    deliveriesPerDay: settings.deliveriesPerDay,
+    deliveryTimes: settings.deliveryTimes,
+  });
+  warnings.push(...deliverySync.warnings);
+  if (!deliverySync.ok) warnings.push("delivery_schedule_sync_failed");
 
   // Ordering advisory, not a rewrite: collection should finish before the first
   // delivery slot, otherwise the day's briefing waits for the sweeper's look-back.

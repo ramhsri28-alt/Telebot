@@ -460,8 +460,12 @@ this — a collection time at or after the first delivery time.
 | `30 23 * * *` | 05:15 | `/api/cron/news` | News collect + digest + prune |
 | `15 0 * * *` | 06:00 | `/api/cron/deliver` | Sweep: send every ready, unclaimed module message |
 
-The static crons are a first-deployment fallback. Once Vercel OIDC schedules are available, the saved
-settings sync the three collection jobs, and the deliver sweep reconciles them once per fire.
+The static crons are a first-deployment fallback and a safety net, not the schedule. The saved
+`owner_settings` times are synced to Vercel Schedules on every save and reconciled on every deliver
+fire: `telebot-*-collection` (queue `telebot-automation`) and `telebot-delivery-slot-1/2` (queue
+`telebot-delivery`, whose consumer calls the deliver sweep). A changed time updates the same schedule
+name in place, so no duplicate job is created and no old expression stays active; reducing the slots
+deletes the extra one, and notifications off deletes all of them.
 
 Both paths call the same idempotent route: a second fire for the same Nepal day returns
 `alreadyCompleted` and sends nothing, so a static cron and a dynamic schedule firing on the same day is
@@ -517,11 +521,15 @@ day, so a scheduler that runs late still delivers — late is better than missin
   of the day is a genuinely separate message.
 - Times that are malformed, duplicated or beyond `deliveriesPerDay` are ignored, never trusted.
 
-**Scheduling honesty.** Vercel Hobby runs each cron expression at most once a day (±59 min, no retry),
-which cannot express arbitrary times or two deliveries. The supported production setups are (a) one
-fixed daily time matching the cron entry, (b) Vercel Pro, or (c) an external scheduler calling
-`/api/cron/deliver` every 10–15 minutes with the cron bearer token. Option (c) needs no code change
-because the route is cheap and idempotent outside a due slot. `README.md` documents the exact call.
+**Scheduling honesty.** Legacy Vercel Cron on Hobby runs each expression at most once a day (±59 min,
+no retry), which cannot express arbitrary times or two deliveries. Vercel Schedules (beta) is used
+instead: a saved time becomes a dynamic schedule targeting a queue topic, so a save moves production
+delivery without a redeployment. On Hobby its limits are a 15-minute minimum interval, a fixed
+15-minute jitter window, 1,000 schedules per team, and 500 creations / 5,000 runs per billing period;
+a fire can therefore arrive up to 15 minutes late, which `planDelivery` absorbs because a slot stays
+due for the rest of the Nepal day. The static `/api/cron/deliver` entry remains a bootstrap/safety
+net: the route re-reads the saved time and answers `before_delivery_time` when a later slot is saved.
+An external scheduler calling `/api/cron/deliver` every 10–15 minutes still works unchanged.
 
 ---
 

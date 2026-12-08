@@ -17,6 +17,13 @@ export {
 } from "./delivery-plan";
 
 export {
+  syncAutomationSchedules,
+  syncDeliverySchedules,
+  type AutomationScheduleSettings,
+  type DeliveryScheduleSettings,
+} from "./automation-schedules";
+
+export {
   COLLECTION_MODULES,
   COLLECTION_WARNING_PREFIX,
   collectionOrderWarnings,
