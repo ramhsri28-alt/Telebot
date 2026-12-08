@@ -108,10 +108,16 @@ export function createSupabaseQueryClient(options: {
 
     return {
       async select(selectOptions = {}) {
-        const filtered = applyFilters(builder(), selectOptions.filters ?? []);
+        // A PostgrestQueryBuilder (`client.from(table)`) only exposes filters once a
+        // statement has been chosen, so `select` must come before `eq`/`is`/`in`.
+        // Applying filters to the bare builder throws "eq is not a function" at runtime.
+        const filtered = applyFilters(
+          builder().select(selectOptions.columns ?? "*"),
+          selectOptions.filters ?? [],
+        );
         if (filtered === EMPTY_FILTER) return dbOk<T[]>([]);
 
-        let query = filtered.select(selectOptions.columns ?? "*");
+        let query = filtered;
         for (const order of selectOptions.order ?? []) {
           query = query.order(order.column, {
             ascending: order.ascending ?? true,
@@ -124,10 +130,13 @@ export function createSupabaseQueryClient(options: {
       },
 
       async count(countOptions = {}) {
-        const filtered = applyFilters(builder(), countOptions.filters ?? []);
+        const filtered = applyFilters(
+          builder().select("*", { count: "exact", head: true }),
+          countOptions.filters ?? [],
+        );
         if (filtered === EMPTY_FILTER) return dbOk(0);
 
-        const response = await filtered.select("*", { count: "exact", head: true });
+        const response = await filtered;
         if (response.error) return toResult<number>(response);
         return dbOk(response.count ?? 0);
       },
@@ -150,10 +159,10 @@ export function createSupabaseQueryClient(options: {
       },
 
       async update(patch, filters) {
-        const filtered = applyFilters(builder(), filters);
+        const filtered = applyFilters(builder().update(patch as unknown), filters);
         if (filtered === EMPTY_FILTER) return dbOk<T[]>([]);
 
-        const query = filtered.update(patch as unknown).select("*");
+        const query = filtered.select("*");
         return toResult<T[]>(await query);
       },
     };
