@@ -52,7 +52,8 @@ export const CAREER_SOURCES: readonly CareerSource[] = [
     isEnabled: true,
     platformMinAge: null,
     platformRequiresAdult: null,
-    notes: "Public scholarship and fellowship feed. Deadlines are used only when the feed states one.",
+    notes:
+      "Public scholarship and fellowship feed. Deadlines are used only when the feed states one. Still enabled, but it timed out (20 s) from this network on 2026-12-08; the failure is recorded per source and shown in the dashboard.",
   },
   {
     key: "reliefweb-jobs",
@@ -66,7 +67,8 @@ export const CAREER_SOURCES: readonly CareerSource[] = [
     isEnabled: true,
     platformMinAge: null,
     platformRequiresAdult: null,
-    notes: "Official humanitarian-sector job and internship feed published by ReliefWeb (OCHA).",
+    notes:
+      "Official humanitarian-sector job and internship feed published by ReliefWeb (OCHA). Still enabled, but https://reliefweb.int/jobs/rss.xml answered HTTP 444 to this client on 2026-12-08 and the v2 API requires a pre-approved appname, so it is reported as failing rather than claimed to work.",
   },
   {
     key: "ngojobsnepal",
@@ -77,10 +79,14 @@ export const CAREER_SOURCES: readonly CareerSource[] = [
     language: "en",
     trust: 60,
     fetchOrder: 50,
-    isEnabled: true,
+    // Disabled 2026-12-08: the domain does not resolve ("Could not resolve
+    // host") for www and the apex, so no request can ever succeed. A replacement
+    // Nepal NGO feed was not identified; none is invented here.
+    isEnabled: false,
     platformMinAge: null,
     platformRequiresAdult: null,
-    notes: "Public Nepal-focused NGO vacancy and volunteering feed.",
+    notes:
+      "Domain does not resolve as of 2026-12-08; disabled. Re-enable if the site returns with a public feed.",
   },
   {
     key: "remotive-internships",
@@ -119,10 +125,15 @@ export const CAREER_SOURCES: readonly CareerSource[] = [
     language: "ne",
     trust: 85,
     fetchOrder: 80,
-    isEnabled: true,
+    // Disabled 2026-12-08: the page answers HTTP 200 but with a ~2.8 KB
+    // JavaScript shell and no anchors, so the html_list parser can only yield
+    // zero items while the run would still look healthy. A source that cannot be
+    // read is switched off rather than reported as working.
+    isEnabled: false,
     platformMinAge: null,
     platformRequiresAdult: null,
-    notes: "Official Public Service Commission vacancy page. HTML anchors only; robots.txt is checked before the single daily fetch.",
+    notes:
+      "Serves a JavaScript shell with no extractable anchors (2026-12-08). Disabled until a server-rendered listing or an official feed exists.",
   },
 ];
 

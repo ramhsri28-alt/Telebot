@@ -6,6 +6,22 @@ import type { ModuleId } from "./modules";
  * browser bundle can import this file safely.
  */
 
+/**
+ * Display names for the payout routes the payment gate knows about. Shared by the
+ * settings form and the dashboard profile summary so the two never disagree.
+ */
+export const PAYOUT_METHOD_LABELS: Record<string, string> = {
+  bank_np: "Nepali bank account",
+  esewa: "eSewa",
+  khalti: "Khalti",
+  ime_pay: "IME Pay",
+  connect_ips: "Connect IPS",
+  bank_transfer_np: "Bank transfer (Nepal)",
+  gift_card: "Gift card",
+  wise_np: "Wise",
+  payoneer_np: "Payoneer",
+};
+
 export const NEPAL_TIMEZONE = "Asia/Kathmandu" as const;
 
 export type OwnerSettings = {

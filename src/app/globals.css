@@ -147,6 +147,24 @@ h2 {
   color: var(--muted);
 }
 
+/* Operational states: degraded, unknown and never-run must not look healthy. */
+.state.warn {
+  color: #8a5a00;
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.state.idle {
+  color: var(--muted);
+  border-style: dashed;
+}
+
+@media (prefers-color-scheme: dark) {
+  .state.warn {
+    color: #f0c46a;
+  }
+}
+
 .muted {
   color: var(--muted);
 }

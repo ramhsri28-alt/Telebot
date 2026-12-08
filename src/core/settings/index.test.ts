@@ -364,3 +364,239 @@ describe("module preferences", () => {
     expect(view.ok && view.data.ownerChatConfigured).toBe(true);
   });
 });
+
+/**
+ * Career columns are the module's own stored facts: `min_age`, `country_scope`,
+ * `payment_methods` and `cost_type`. These tests prove a profile change reaches
+ * career memberships with career rules (a free scholarship has no payout gate)
+ * rather than earning rules, and that a manual decision is never overwritten.
+ */
+const CAREER_ITEM_ID = "33333333-3333-4333-8333-333333333333";
+const CAREER_MEMBERSHIP_ID = "44444444-4444-4444-8444-444444444444";
+
+function careerSeed(input: {
+  minAge: number | null;
+  countryScope: string | null;
+  paymentMethods?: string[];
+  costType?: "free" | "paid" | "stipend" | null;
+  eligibilityStatus?: string;
+  manualReviewStatus?: string;
+}) {
+  const iso = NOW.toISOString();
+  return {
+    items: [
+      {
+        source_id: null,
+        external_id: null,
+        id: CAREER_ITEM_ID,
+        url: "https://example.com/scholarship",
+        canonical_url: "https://example.com/scholarship",
+        url_hash: "b".repeat(64),
+        identity_key: "b".repeat(64),
+        title: "Fully funded scholarship",
+        title_norm: "fully funded scholarship",
+        summary: null,
+        body_excerpt: null,
+        language: "en",
+        category: "scholarship",
+        tags: [],
+        published_at: null,
+        fetched_at: iso,
+        deadline: null,
+        ai_enriched: false,
+        ai_provider: null,
+        ai_model: null,
+        cluster_id: null,
+        created_at: iso,
+        updated_at: iso,
+      },
+    ],
+    item_modules: [
+      {
+        id: CAREER_MEMBERSHIP_ID,
+        item_id: CAREER_ITEM_ID,
+        module: "career",
+        score: 60,
+        score_breakdown: null,
+        priority_class: "scholarship",
+        eligibility_status: input.eligibilityStatus ?? "ineligible",
+        eligibility_verdicts: [],
+        manual_review_status: input.manualReviewStatus ?? "none",
+        manual_review_note: null,
+        status: "active",
+        first_seen_run: "2026-12-05",
+        last_scored_at: iso,
+        created_at: iso,
+        updated_at: iso,
+      },
+    ],
+    career_opportunities: [
+      {
+        item_id: CAREER_ITEM_ID,
+        opportunity_type: "scholarship",
+        organisation: null,
+        eligibility: null,
+        deadline: null,
+        cost_type: input.costType ?? null,
+        is_remote: null,
+        location: null,
+        min_age: input.minAge,
+        country_scope: input.countryScope,
+        payment_methods: input.paymentMethods ?? [],
+        eligibility_verdicts: [],
+        created_at: iso,
+        updated_at: iso,
+      },
+    ],
+  };
+}
+
+function careerStatus(db: ReturnType<typeof setup>): unknown {
+  return db.rows("item_modules").find((row) => row.module === "career")?.eligibility_status;
+}
+
+function mergedSeed(
+  earning: Record<string, Record<string, unknown>[]>,
+  career: Record<string, Record<string, unknown>[]>,
+) {
+  const merged: Record<string, Record<string, unknown>[]> = {};
+  for (const key of new Set([...Object.keys(earning), ...Object.keys(career)])) {
+    merged[key] = [...(earning[key] ?? []), ...(career[key] ?? [])];
+  }
+  return merged;
+}
+
+describe("career eligibility reacts to the same profile", () => {
+  it("re-checks a stored 18+ scholarship when the owner turns 18", async () => {
+    const db = setup(
+      careerSeed({ minAge: 18, countryScope: "Worldwide", paymentMethods: ["bank_transfer"] }),
+    );
+    expect(careerStatus(db)).toBe("ineligible");
+
+    const saved = await saveOwnerSettings(db.client, {
+      settings: { ...VALID, age: 18 },
+      ownerChatId: null,
+    });
+
+    expect(saved.ok && saved.data.eligibility).toEqual({ checked: 1, changed: 1 });
+    expect(careerStatus(db)).toBe("directly_eligible");
+    const detail = db.rows("career_opportunities")[0];
+    expect(detail?.eligibility_verdicts).toEqual([
+      expect.objectContaining({ gate: "age", verdict: "pass" }),
+      expect.objectContaining({ gate: "country", verdict: "pass" }),
+      expect.objectContaining({ gate: "payment", verdict: "pass" }),
+    ]);
+  });
+
+  it("keeps a 21+ scholarship ineligible at 18", async () => {
+    const db = setup(
+      careerSeed({ minAge: 21, countryScope: "Worldwide", paymentMethods: ["bank_transfer"] }),
+    );
+
+    const saved = await saveOwnerSettings(db.client, {
+      settings: { ...VALID, age: 18 },
+      ownerChatId: null,
+    });
+
+    expect(saved.ok && saved.data.eligibility).toEqual({ checked: 1, changed: 0 });
+    expect(careerStatus(db)).toBe("ineligible");
+  });
+
+  it("re-checks a Nepal-scoped scholarship when the country changes", async () => {
+    const db = setup(
+      careerSeed({
+        minAge: 14,
+        countryScope: "Nepal",
+        paymentMethods: ["bank_transfer"],
+        eligibilityStatus: "directly_eligible",
+      }),
+    );
+
+    const saved = await saveOwnerSettings(db.client, {
+      settings: { ...VALID, country: "IN" },
+      ownerChatId: null,
+    });
+
+    expect(saved.ok && saved.data.eligibility).toEqual({ checked: 1, changed: 1 });
+    expect(careerStatus(db)).toBe("needs_confirmation");
+  });
+
+  it("narrows the payment gate for career when a payout route is unticked", async () => {
+    const db = setup(
+      careerSeed({
+        minAge: 14,
+        countryScope: "Worldwide",
+        paymentMethods: ["bank_transfer"],
+        eligibilityStatus: "directly_eligible",
+      }),
+    );
+
+    const saved = await saveOwnerSettings(db.client, {
+      settings: { ...VALID, payoutMethods: ["esewa"] },
+      ownerChatId: null,
+    });
+
+    expect(saved.ok && saved.data.eligibility).toEqual({ checked: 1, changed: 1 });
+    expect(careerStatus(db)).toBe("ineligible");
+  });
+
+  it("uses career rules: a free scholarship has no payout gate to fail", async () => {
+    const db = setup(
+      careerSeed({
+        minAge: 14,
+        countryScope: "Nepal",
+        paymentMethods: [],
+        costType: "free",
+        eligibilityStatus: "needs_confirmation",
+      }),
+    );
+
+    // Same profile values; the recomputation still runs and applies the career
+    // rule that a free opportunity has no payout requirement.
+    const saved = await saveOwnerSettings(db.client, {
+      settings: VALID,
+      ownerChatId: null,
+    });
+
+    expect(saved.ok && saved.data.eligibility).toEqual({ checked: 1, changed: 1 });
+    expect(careerStatus(db)).toBe("directly_eligible");
+  });
+
+  it("never overwrites a manually rejected career opportunity", async () => {
+    const db = setup(
+      careerSeed({
+        minAge: 18,
+        countryScope: "Worldwide",
+        paymentMethods: ["bank_transfer"],
+        eligibilityStatus: "manual_review",
+        manualReviewStatus: "rejected",
+      }),
+    );
+
+    const saved = await saveOwnerSettings(db.client, {
+      settings: { ...VALID, age: 18 },
+      ownerChatId: null,
+    });
+
+    expect(saved.ok && saved.data.eligibility).toEqual({ checked: 0, changed: 0 });
+    expect(careerStatus(db)).toBe("manual_review");
+    expect(db.rows("item_modules")[0]?.manual_review_status).toBe("rejected");
+  });
+
+  it("updates earning and career memberships in one save", async () => {
+    const db = setup(mergedSeed(earningSeed(18), {
+      ...careerSeed({ minAge: 18, countryScope: "Worldwide", paymentMethods: ["bank_transfer"] }),
+    }));
+
+    const saved = await saveOwnerSettings(db.client, {
+      settings: { ...VALID, age: 18 },
+      ownerChatId: null,
+    });
+
+    expect(saved.ok && saved.data.eligibility).toEqual({ checked: 2, changed: 2 });
+    expect(db.rows("item_modules").find((row) => row.module === "earning")?.eligibility_status).toBe(
+      "directly_eligible",
+    );
+    expect(careerStatus(db)).toBe("directly_eligible");
+  });
+});

@@ -260,7 +260,12 @@ export async function runNewsModule(input: NewsRunInput): Promise<Result<NewsRun
 }
 
 export { NEWS_MODULE, NEWS_CATEGORY_ORDER } from "./contract";
-export { NEWS_SOURCES, NEWS_SOURCE_BY_KEY, resolveNewsSources } from "./sources";
+export {
+  NEWS_SOURCES,
+  NEWS_SOURCE_BY_KEY,
+  newsSourceSeeds,
+  resolveNewsSources,
+} from "./sources";
 export { collectNews } from "./collect";
 export { enrichNews } from "./enrich";
 export { persistNews } from "./persist";

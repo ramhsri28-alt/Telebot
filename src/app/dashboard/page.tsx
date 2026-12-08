@@ -4,12 +4,15 @@ import { redirect } from "next/navigation";
 import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
 import { SESSION_COOKIE, guardDashboardToken } from "@/core/dashboard";
+import { loadOperationalStatus } from "@/core/operations";
 import { planDelivery } from "@/core/scheduling";
 import { loadSettingsView, settingsDefaultsFromConfig } from "@/core/settings";
 import { parseOwnerChatId } from "@/core/telegram/verify";
 import { nepalDate, nepalRunKey } from "@/shared/utils/nepal-time";
 
+import { declaredSources } from "../_lib/status";
 import { SettingsForm } from "./settings-form";
+import { OperationalSections } from "./status-section";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +89,12 @@ export default async function DashboardPage() {
     deliveryTimes: view.data.settings.deliveryTimes,
   });
 
+  const status = await loadOperationalStatus(db.data, {
+    now,
+    declaredSources: declaredSources(),
+    telegramConfigured: Boolean(config.config.TELEGRAM_BOT_TOKEN),
+  });
+
   const scheduleNote =
     plan.action === "disabled"
       ? "Notifications are off: nothing will be sent until you turn them back on."
@@ -109,6 +118,15 @@ export default async function DashboardPage() {
       <p className="muted" data-testid="schedule-note">
         {scheduleNote}
       </p>
+
+      {status.ok ? (
+        <OperationalSections status={status.data} settings={view.data.settings} />
+      ) : (
+        <div className="notice warn">
+          The operational history could not be read ({status.error.code ?? "db_error"}), so
+          collection, delivery and source health are unknown.
+        </div>
+      )}
 
       <SettingsForm
         initialSettings={view.data.settings}

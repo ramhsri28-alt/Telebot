@@ -1,40 +1,48 @@
 import { NextResponse } from "next/server";
 
 import { getConfigResult } from "@/core/config/env";
+import { publicModuleStatuses } from "@/core/operations";
 import { MODULE_IDS } from "@/shared/types/modules";
 import { nepalDate } from "@/shared/utils/nepal-time";
+
+import { loadSiteStatus } from "../../_lib/status";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Liveness + capability report. Values are never included: only booleans and
- * variable names, so this route is safe to hit from anywhere.
+ * Liveness + capability + real module status.
  *
- * Module status describes what exists in this build, not a fabricated success
- * count. Collection/delivery readiness is still gated by the capability flags and
- * by saved schedules; the live run history lives in the database.
+ * Two rules make this honest:
+ *   - `modules[].collection` and `modules[].delivery` are read from the `runs` and
+ *     `deliveries` tables. A module with no rows is `never_run`, not "working".
+ *   - Nothing from a private row is exposed: no error text, no source list, no chat
+ *     id, no configuration value. Only enum states, timestamps and booleans.
  *
- * 200 — configuration parsed (capabilities may all be false).
- * 503 — configuration is invalid; `configuration.issues` names the variables.
+ * 200 — configuration parsed (capabilities may all be false; modules may never have run).
+ * 503 — configuration is invalid; `configuration.issues` names the variables only.
  */
-export function GET() {
+export async function GET() {
   const now = new Date();
   const result = getConfigResult();
 
-  const modules = MODULE_IDS.map((id) => ({
-    id,
-    status: "implemented" as const,
-    collection: "implemented" as const,
-    delivery: "implemented" as const,
-  }));
+  const status = await loadSiteStatus(now);
+  const modules = status
+    ? publicModuleStatuses(status)
+    : MODULE_IDS.map((id) => ({
+        id,
+        collection: "unknown" as const,
+        lastCollectedAt: null,
+        delivery: "unknown" as const,
+      }));
 
   const body = {
     ok: result.ok,
     service: "personal-opportunity-finder",
-    stage: "implementation",
+    stage: "operations",
     time: now.toISOString(),
     nepalDate: nepalDate(now),
+    statusSource: status ? "database" : "unavailable",
     modules,
     capabilities: result.ok ? result.capabilities : null,
     configuration: {

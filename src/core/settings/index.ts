@@ -1,13 +1,23 @@
 import {
+  careerRepo,
   earningRepo,
   itemModulesRepo,
   ownerSettingsRepo,
   subscriptionsRepo,
+  type CareerDetailRow,
   type DbResult,
+  type EarningDetailRow,
+  type EligibilityStatus,
   type OwnerSettingsRow,
   type QueryClient,
 } from "@/core/db";
-import { eligibilityStatus, evaluateEligibility, type OwnerProfile } from "@/core/eligibility";
+import {
+  eligibilityStatus,
+  evaluateEligibility,
+  type EligibilityFacts,
+  type GateVerdict,
+  type OwnerProfile,
+} from "@/core/eligibility";
 import { collectionOrderWarnings } from "@/core/scheduling/automation-window";
 import { syncAutomationSchedules } from "@/core/scheduling/automation-schedules";
 import { err, fail, ok, type Result } from "@/shared/types/result";
@@ -298,13 +308,53 @@ export async function saveOwnerSettings(
     }
   }
 
-  const recomputed = await recomputeEarningEligibility(db, ownerProfileOf(settings));
+  // Both paid work and career memberships are re-checked: an age, country or payout
+  // change affects each module's own rules, not only Earnings.
+  const recomputed = await recomputeEligibility(db, ownerProfileOf(settings));
   if (!recomputed.ok) return recomputed;
 
   return ok({ settings, eligibility: recomputed.data, modules, warnings });
 }
 
 export type EligibilityRecompute = { checked: number; changed: number };
+
+/** A membership whose stored verdict no longer matches the owner's profile. */
+type PendingChange = { itemId: string; status: EligibilityStatus; verdicts: GateVerdict[] };
+
+/**
+ * Writes every changed membership in one upsert, then the matching detail rows in
+ * one more, instead of one round trip per opportunity.
+ */
+async function applyChanges(
+  db: QueryClient,
+  module: ModuleId,
+  changes: readonly PendingChange[],
+): Promise<Result<number>> {
+  if (changes.length === 0) return ok(0);
+
+  const memberships = await itemModulesRepo.upsertMany(
+    db,
+    changes.map((change) => ({
+      itemId: change.itemId,
+      module,
+      eligibilityStatus: change.status,
+      eligibilityVerdicts: change.verdicts,
+    })),
+  );
+  if (!memberships.ok) return fromDb(memberships, "membership_update_failed");
+
+  const detailRows = changes.map((change) => ({
+    itemId: change.itemId,
+    eligibilityVerdicts: change.verdicts,
+  }));
+  const details =
+    module === "career"
+      ? await careerRepo.upsertMany(db, detailRows)
+      : await earningRepo.upsertMany(db, detailRows);
+  if (!details.ok) return fromDb(details, `${module}_detail_update_failed`);
+
+  return ok(changes.length);
+}
 
 /**
  * Re-applies the three gates to stored earning memberships using the eligibility
@@ -316,7 +366,7 @@ export type EligibilityRecompute = { checked: number; changed: number };
  * re-derived on the next collection; everything the owner can edit here (age,
  * country, payout routes) is recomputed now.
  */
-export async function recomputeEarningEligibility(
+async function recomputeEarningMemberships(
   db: QueryClient,
   owner: OwnerProfile,
 ): Promise<Result<EligibilityRecompute>> {
@@ -330,11 +380,16 @@ export async function recomputeEarningEligibility(
   );
   if (!details.ok) return fromDb(details, "earning_detail_read_failed");
 
-  const detailByItem = new Map(details.data.map((detail) => [detail.item_id, detail]));
+  const detailByItem = new Map<string, EarningDetailRow>(
+    details.data.map((detail) => [detail.item_id, detail]),
+  );
   let checked = 0;
-  let changed = 0;
+  const changes: PendingChange[] = [];
 
   for (const membership of memberships.data) {
+    // A human decision (approve/reject in manual review) outranks a recomputation.
+    if (membership.manual_review_status !== "none") continue;
+
     const detail = detailByItem.get(membership.item_id);
     if (!detail) continue;
     checked += 1;
@@ -355,26 +410,102 @@ export async function recomputeEarningEligibility(
     const status = eligibilityStatus(verdicts, { facts, owner });
 
     if (status === membership.eligibility_status) continue;
-
-    const updated = await itemModulesRepo.upsertMany(db, [
-      {
-        itemId: membership.item_id,
-        module: "earning",
-        eligibilityStatus: status,
-        eligibilityVerdicts: verdicts,
-      },
-    ]);
-    if (!updated.ok) return fromDb(updated, "membership_update_failed");
-
-    const detailUpdate = await earningRepo.upsertMany(db, [
-      { itemId: membership.item_id, eligibilityVerdicts: verdicts },
-    ]);
-    if (!detailUpdate.ok) return fromDb(detailUpdate, "earning_detail_update_failed");
-
-    changed += 1;
+    changes.push({ itemId: membership.item_id, status, verdicts });
   }
 
-  return ok({ checked, changed });
+  const applied = await applyChanges(db, "earning", changes);
+  if (!applied.ok) return applied;
+  return ok({ checked, changed: applied.data });
+}
+
+/**
+ * Career facts as they were stored at collection time. Career has its own rules:
+ * a free scholarship or volunteer role has no payout, so the payment gate passes
+ * by definition (`paymentNotApplicable`) instead of reporting a missing route.
+ * Earning rules are never copied over this one.
+ */
+function careerFactsFromRow(row: CareerDetailRow, guardianHeld: boolean): EligibilityFacts {
+  return {
+    minAge: row.min_age,
+    requiresAge18: row.min_age !== null && row.min_age >= 18 ? true : null,
+    countryScope: row.country_scope,
+    paymentMethods: row.payment_methods,
+    paymentNotApplicable: row.cost_type === "free" ? true : null,
+    guardianAllowed: guardianHeld ? true : null,
+    guardianRequired: guardianHeld ? true : null,
+    payoutRequiresAdult: null,
+    manualReview: false,
+  };
+}
+
+/** Same contract for career memberships; rejected and expired rows are untouched. */
+async function recomputeCareerMemberships(
+  db: QueryClient,
+  owner: OwnerProfile,
+): Promise<Result<EligibilityRecompute>> {
+  const memberships = await itemModulesRepo.list(db, { module: "career", limit: 200 });
+  if (!memberships.ok) return fromDb(memberships, "membership_read_failed");
+  if (memberships.data.length === 0) return ok({ checked: 0, changed: 0 });
+
+  const details = await careerRepo.findDetailsByIds(
+    db,
+    memberships.data.map((row) => row.item_id),
+  );
+  if (!details.ok) return fromDb(details, "career_detail_read_failed");
+
+  const detailByItem = new Map<string, CareerDetailRow>(
+    details.data.map((detail) => [detail.item_id, detail]),
+  );
+  let checked = 0;
+  const changes: PendingChange[] = [];
+
+  for (const membership of memberships.data) {
+    if (membership.manual_review_status !== "none") continue;
+
+    const detail = detailByItem.get(membership.item_id);
+    if (!detail) continue;
+    checked += 1;
+
+    const facts = careerFactsFromRow(detail, membership.eligibility_status === "guardian_permitted");
+    const verdicts = evaluateEligibility(facts, owner);
+    const status = eligibilityStatus(verdicts, { facts, owner });
+
+    if (status === membership.eligibility_status) continue;
+    changes.push({ itemId: membership.item_id, status, verdicts });
+  }
+
+  const applied = await applyChanges(db, "career", changes);
+  if (!applied.ok) return applied;
+  return ok({ checked, changed: applied.data });
+}
+
+/**
+ * Re-checks every stored membership the owner's profile can affect. Totals are
+ * combined so an existing caller keeps its `{ checked, changed }` shape; a failure
+ * in either module is returned instead of a partial success.
+ */
+export async function recomputeEligibility(
+  db: QueryClient,
+  owner: OwnerProfile,
+): Promise<Result<EligibilityRecompute>> {
+  const earning = await recomputeEarningMemberships(db, owner);
+  if (!earning.ok) return earning;
+
+  const career = await recomputeCareerMemberships(db, owner);
+  if (!career.ok) return career;
+
+  return ok({
+    checked: earning.data.checked + career.data.checked,
+    changed: earning.data.changed + career.data.changed,
+  });
+}
+
+/** Earning-only entry point, kept for callers that touch one module on purpose. */
+export async function recomputeEarningEligibility(
+  db: QueryClient,
+  owner: OwnerProfile,
+): Promise<Result<EligibilityRecompute>> {
+  return recomputeEarningMemberships(db, owner);
 }
 
 export type SettingsView = {

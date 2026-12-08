@@ -65,6 +65,19 @@ async function recordFetchResult(
   return parseRows(sourceRowSchema, result.data);
 }
 
+/**
+ * Every source row across every module. The status reader needs one query, not
+ * one per module, so the dashboard stays a fixed number of round trips.
+ */
+async function listEvery(db: QueryClient): Promise<DbResult<SourceRow[]>> {
+  const result = await db.table<unknown>("sources").select({
+    columns: SOURCE_COLUMNS,
+    order: [{ column: "fetch_order", ascending: true }],
+  });
+  if (!result.ok) return result;
+  return parseRows(sourceRowSchema, result.data);
+}
+
 async function countEnabled(db: QueryClient): Promise<DbResult<number>> {
   return db.table<unknown>("sources").count({
     filters: [{ column: "is_enabled", op: "eq", value: true }],
@@ -122,6 +135,7 @@ async function upsertMany(
 
 export const sourcesRepo = {
   listAll,
+  listEvery,
   listEnabled,
   upsertMany,
   recordFetchResult,

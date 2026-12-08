@@ -204,6 +204,28 @@ async function listAwaitingSend(
   return parseRows(deliveryRowSchema, result.data);
 }
 
+/**
+ * Recent delivery rows, newest first. The status reader uses one query for all
+ * three modules instead of one per module.
+ */
+async function listRecent(
+  db: QueryClient,
+  input: { module?: ModuleId; limit?: number } = {},
+): Promise<DbResult<DeliveryRow[]>> {
+  const filters = input.module
+    ? [{ column: "module", op: "eq" as const, value: input.module }]
+    : [];
+
+  const result = await db.table<unknown>("deliveries").select({
+    columns: DELIVERY_COLUMNS,
+    filters,
+    order: [{ column: "created_at", ascending: false }],
+    limit: input.limit ?? 60,
+  });
+  if (!result.ok) return result;
+  return parseRows(deliveryRowSchema, result.data);
+}
+
 export const deliveriesRepo = {
   claim,
   markSent,
@@ -212,4 +234,5 @@ export const deliveriesRepo = {
   releaseExpiredLeases,
   get,
   listAwaitingSend,
+  listRecent,
 };

@@ -108,7 +108,7 @@ export const EARNING_SOURCES: readonly EarningSource[] = [
     platformMinAge: null,
     platformRequiresAdult: null,
     notes:
-      "HTML is used only because Devpost publishes no feed for open hackathons. The parser extracts anchors only (no dates, prizes or summaries are guessed); robots.txt is checked first and the page is fetched once per day.",
+      "HTML is used only because Devpost publishes no feed for open hackathons. The parser extracts anchors only (no dates, prizes or summaries are guessed); robots.txt is checked first and the page is fetched once per day. Still enabled, but it answered HTTP 403 to this client on 2026-12-08 (bot protection); the run records the failure per source and the dashboard shows it as failing. No feed alternative exists, and the block is not worked around.",
   },
 ];
 

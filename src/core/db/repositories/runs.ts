@@ -141,6 +141,22 @@ async function get(
   return parseFirstRow(runRowSchema, result.data);
 }
 
+/**
+ * Recent runs across every module, newest first. One query for the operational
+ * status reader instead of one query per module.
+ */
+async function listRecent(db: QueryClient, limit = 60): Promise<DbResult<RunRow[]>> {
+  if (!Number.isInteger(limit) || limit <= 0) return dbFailInvalid("limit");
+
+  const result = await db.table<unknown>("runs").select({
+    columns: RUN_COLUMNS,
+    order: [{ column: "started_at", ascending: false }],
+    limit,
+  });
+  if (!result.ok) return result;
+  return parseRows(runRowSchema, result.data);
+}
+
 /** Last day the module produced deliverable content — the catch-up anchor. */
 async function lastSuccessfulRunKey(
   db: QueryClient,
@@ -211,6 +227,7 @@ export const runsRepo = {
   start,
   finish,
   get,
+  listRecent,
   lastSuccessfulRunKey,
   markStale,
   heartbeat,

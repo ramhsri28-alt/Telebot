@@ -4,21 +4,13 @@ import { useState, type FormEvent } from "react";
 
 import { NEPAL_USABLE_PAYOUTS } from "@/core/eligibility";
 import { MODULE_IDS, MODULE_LABELS } from "@/shared/types/modules";
-import type { ModulePreferenceMap, OwnerSettings } from "@/shared/types/settings";
+import {
+  PAYOUT_METHOD_LABELS,
+  type ModulePreferenceMap,
+  type OwnerSettings,
+} from "@/shared/types/settings";
 
 const SECOND_TIME_FALLBACK = "18:00";
-
-const PAYOUT_LABELS: Record<string, string> = {
-  bank_np: "Nepali bank account",
-  esewa: "eSewa",
-  khalti: "Khalti",
-  ime_pay: "IME Pay",
-  connect_ips: "Connect IPS",
-  bank_transfer_np: "Bank transfer (Nepal)",
-  gift_card: "Gift card",
-  wise_np: "Wise",
-  payoneer_np: "Payoneer",
-};
 
 type SaveState =
   | { kind: "idle" }
@@ -86,13 +78,29 @@ export function SettingsForm({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    // Validate before the round trip so a typo is reported where it was typed. The
+    // server validates again; this is convenience, never the authority.
+    const parsedAge = Number(age);
+    const normalisedCountry = country.trim().toUpperCase();
+    const problems: string[] = [];
+    if (!Number.isInteger(parsedAge) || parsedAge < 13 || parsedAge > 120) {
+      problems.push("Age must be a whole number between 13 and 120.");
+    }
+    if (!/^[A-Z]{2}$/.test(normalisedCountry)) {
+      problems.push("Country must be a two-letter ISO code, for example NP.");
+    }
+    if (problems.length > 0) {
+      setState({ kind: "error", message: problems.join(" ") });
+      return;
+    }
+
     setState({ kind: "saving" });
 
-    const parsedAge = Number(age);
     const payload = {
       settings: {
         age: parsedAge,
-        country: country.trim().toUpperCase(),
+        country: normalisedCountry,
         payoutMethods,
         notificationsEnabled,
         deliveriesPerDay,
@@ -157,12 +165,15 @@ export function SettingsForm({
     }
 
     const changed = body.eligibility?.changed ?? 0;
+    const checked = body.eligibility?.checked ?? 0;
     setState({
       kind: "saved",
       message:
         changed > 0
-          ? `Saved. ${changed} stored opportunit${changed === 1 ? "y" : "ies"} re-checked against your new profile.`
-          : "Saved.",
+          ? `Saved. ${changed} of ${checked} stored opportunit${checked === 1 ? "y" : "ies"} changed eligibility and ${changed === 1 ? "was" : "were"} re-checked against your new profile.`
+          : checked > 0
+            ? `Saved. ${checked} stored opportunit${checked === 1 ? "y" : "ies"} re-checked; none changed eligibility.`
+            : "Saved.",
       warnings: body.warnings ?? [],
     });
   }
@@ -172,8 +183,27 @@ export function SettingsForm({
       <fieldset>
         <legend>Personal information</legend>
         <p className="muted">
-          These two values are the age and country eligibility gates. Nothing is guessed: an
-          opportunity that does not state its limit stays “needs confirmation”.
+          These are the three eligibility gates, applied to both Earnings and Career. Nothing is
+          guessed: an opportunity that does not state its limit stays “needs confirmation”.
+        </p>
+        <ul className="list compact">
+          <li>
+            <strong>Age</strong> — the age gate. A posting that requires 18+ is ineligible while you
+            are under 18, even if it allows guardian consent.
+          </li>
+          <li>
+            <strong>Country</strong> — the country gate. “Nepal” and “Worldwide” pass; “US only”
+            fails; a scope that does not name a country stays unknown.
+          </li>
+          <li>
+            <strong>Payout routes</strong> — the payment gate. Leaving everything unticked accepts
+            every Nepal-usable route; ticking narrows it to the routes you actually hold.
+          </li>
+        </ul>
+        <p className="muted">
+          Saving re-checks opportunities already stored, for both Earnings and Career, so a change
+          applies before the next collection. Opportunities you approved or rejected by hand are
+          left alone.
         </p>
 
         <label htmlFor="age">
@@ -220,7 +250,7 @@ export function SettingsForm({
                   checked={payoutMethods.includes(method)}
                   onChange={() => togglePayout(method)}
                 />
-                {PAYOUT_LABELS[method] ?? method}
+                {PAYOUT_METHOD_LABELS[method] ?? method}
               </label>
             ))}
           </div>

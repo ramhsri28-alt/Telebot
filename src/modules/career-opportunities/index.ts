@@ -303,6 +303,7 @@ export async function runCareerModule(
 export { CAREER_MODULE, CAREER_TYPES, CAREER_COSTS } from "./contract";
 export { CAREER_SOURCES, CAREER_SOURCE_BY_KEY, resolveCareerSources } from "./sources";
 export { collectCareer, type CollectInput } from "./collect";
+export { careerSourceSeeds } from "./sources";
 export {
   CAREER_WEIGHTS,
   careerEligibilityFacts,

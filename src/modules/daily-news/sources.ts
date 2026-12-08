@@ -55,9 +55,29 @@ export const NEWS_SOURCES: readonly NewsSource[] = [
     language: "ne",
     trust: 80,
     fetchOrder: 30,
+    // Disabled 2026-12-08: https://ekantipur.com/rss answers HTTP 403 to a
+    // non-browser client for every request tried (with and without a trailing
+    // slash). Bypassing that is out of scope, so the source is switched off and
+    // Setopati covers Nepali headlines instead. Re-enable only if Kantipur
+    // publishes a feed that answers normally.
+    isEnabled: false,
+    categoryHint: "nepal",
+    notes:
+      "Kantipur's public RSS feed returned HTTP 403 to this client on 2026-12-08; disabled rather than worked around.",
+  },
+  {
+    key: "setopati",
+    name: "Setopati",
+    url: "https://www.setopati.com/feed",
+    kind: "rss",
+    parserKey: null,
+    language: "ne",
+    trust: 70,
+    fetchOrder: 35,
     isEnabled: true,
     categoryHint: "nepal",
-    notes: "Kantipur's public RSS feed. No article body is fetched; the feed's own description is the only summary source.",
+    notes:
+      "Replacement Nepali-language source: Setopati's public RSS feed answered HTTP 200 with items on 2026-12-08. Headlines and descriptions are stored verbatim with their original links.",
   },
   {
     key: "himalayan-times",
@@ -68,9 +88,12 @@ export const NEWS_SOURCES: readonly NewsSource[] = [
     language: "en",
     trust: 75,
     fetchOrder: 40,
-    isEnabled: true,
+    // Disabled 2026-12-08: the feed URL (with and without a trailing slash)
+    // returns HTTP 404 with an HTML page, so the outlet has retired the feed.
+    isEnabled: false,
     categoryHint: "nepal",
-    notes: "English-language Nepali outlet with a public WordPress RSS feed.",
+    notes:
+      "Feed retired by the publisher: /feed/ and /feed both returned HTTP 404 on 2026-12-08. Disabled until a working feed URL is published.",
   },
   {
     key: "khabarhub-en",
@@ -198,6 +221,9 @@ export const NEWS_SOURCES: readonly NewsSource[] = [
     language: "en",
     trust: 65,
     fetchOrder: 140,
+    // Still enabled: HTTP 429 on 2026-12-08 is a rate limit, not a retired feed,
+    // and it may not trigger from the deployment network. The run records the
+    // real outcome per source; nothing is retried aggressively.
     isEnabled: true,
     categoryHint: "ai",
     notes: "VentureBeat's AI category RSS feed.",
