@@ -1,3 +1,5 @@
+import { deploymentPolicy } from "@/core/config/deployment";
+
 import { effectiveDeliveryTimes } from "./delivery-plan";
 
 /**
@@ -124,40 +126,26 @@ async function removeSchedule(client: SchedulesClient, name: string): Promise<vo
 }
 
 /**
- * Where this process runs, as far as the scheduler is concerned.
- *
- * Vercel sets `VERCEL` on every deployment and `VERCEL_ENV` to `production`,
- * `preview` or `development`. The SDK always acts on the environment of the
- * deployment that runs the code, so a preview can never reach the production
- * schedules; this gate makes that explicit instead of relying on the SDK alone.
- */
-type SchedulerScope = "production" | "preview" | "off-vercel";
-
-function schedulerScope(): SchedulerScope {
-  if (!process.env.VERCEL) return "off-vercel";
-  return process.env.VERCEL_ENV === "production" ? "production" : "preview";
-}
-
-/**
  * Opens the scheduler client, or returns the result the caller must report.
  *
- * The decision is "where am I running", not "is a particular env var set":
- *  - off Vercel there is no scheduler to talk to, so the sync is a clean no-op;
- *  - on a preview deployment the sync is skipped with a warning, so a preview
- *    save can neither create nor move a production schedule;
+ * The production-only policy lives in `core/config/deployment`; this function only
+ * decides what to tell the caller:
+ *  - locally there is no scheduler to talk to, so the sync is a clean no-op;
+ *  - on a preview or development deployment the sync is skipped with a warning, so
+ *    that deployment can neither create nor move a schedule;
  *  - in production a missing or rejected credential must surface as a warning
  *    rather than a silent no-op that lets a save look applied when nothing was
  *    scheduled. The SDK resolves its own OIDC token.
  */
 async function openScheduler(): Promise<{ client: SchedulesClient } | { result: AutomationSyncResult }> {
-  const scope = schedulerScope();
+  const policy = deploymentPolicy();
 
-  if (scope === "off-vercel") {
+  if (policy.scope === "local") {
     return { result: { ok: true, synced: false, warnings: [] } };
   }
 
-  if (scope === "preview") {
-    return { result: { ok: true, synced: false, warnings: ["scheduler_preview_not_synced"] } };
+  if (!policy.privileged) {
+    return { result: { ok: true, synced: false, warnings: ["scheduler_read_only_environment"] } };
   }
 
   try {

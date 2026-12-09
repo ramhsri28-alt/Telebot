@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 
+import { deploymentPolicy } from "@/core/config/deployment";
 import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
 import { verifyCronAuth } from "@/core/scheduling/cron-auth";
@@ -53,6 +54,16 @@ export async function GET(request: Request) {
     return NextResponse.json(
       { ok: false, error: "unauthorized" },
       { status: 401, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  // A preview or development deployment shares this project's secrets, so it must
+  // not collect, persist or send. Refuse before any database read or write.
+  const policy = deploymentPolicy();
+  if (!policy.privileged) {
+    return NextResponse.json(
+      { ok: false, error: "read_only_environment", scope: policy.scope },
+      { status: 403, headers: { "cache-control": "no-store" } },
     );
   }
 

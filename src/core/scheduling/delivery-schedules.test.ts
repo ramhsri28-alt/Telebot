@@ -116,7 +116,7 @@ describe("syncDeliverySchedules", () => {
 
     expect(result.ok).toBe(true);
     expect(result.synced).toBe(false);
-    expect(result.warnings).toEqual(["scheduler_preview_not_synced"]);
+    expect(result.warnings).toEqual(["scheduler_read_only_environment"]);
     expect(calls.create).toHaveLength(0);
     expect(calls.update).toHaveLength(0);
   });

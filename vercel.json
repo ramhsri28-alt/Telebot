@@ -13,7 +13,7 @@
           "type": "queue/v2beta",
           "topic": "telebot-automation",
           "retryAfterSeconds": 60,
-          "maxDeliveries": 6
+          "maxDeliveries": 12
         }
       ]
     },
@@ -23,7 +23,7 @@
           "type": "queue/v2beta",
           "topic": "telebot-delivery",
           "retryAfterSeconds": 60,
-          "maxDeliveries": 6
+          "maxDeliveries": 12
         }
       ]
     }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { deploymentPolicy } from "@/core/config/deployment";
 import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
 import { createLogger } from "@/core/scheduling/logger";
@@ -58,6 +59,18 @@ export async function POST(request: Request) {
   }
 
   const logger = createLogger({ level: LOG_LEVEL });
+
+  // Only production answers updates: a preview shares the bot token, so it could
+  // otherwise subscribe the owner or for that matter reply. Answer 200 anyway, so
+  // Telegram does not retry an update this deployment will never handle.
+  const policy = deploymentPolicy();
+  if (!policy.privileged) {
+    logger.warn({ scope: policy.scope }, "telegram_update_ignored_read_only_environment");
+    return NextResponse.json(
+      { ok: true, ignored: "read_only_environment" },
+      { status: 200, headers: { "cache-control": "no-store" } },
+    );
+  }
 
   let body: unknown;
   try {

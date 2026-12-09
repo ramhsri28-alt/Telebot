@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { QUEUE_MAX_DELIVERIES } from "./queue-retry";
+
 /**
  * Regression guard for the production queue wiring.
  *
@@ -38,7 +40,8 @@ describe("production queue deployment config", () => {
       expect(trigger.type).toBe("queue/v2beta");
       expect(typeof trigger.maxDeliveries).toBe("number");
       expect(trigger.maxDeliveries).toBeGreaterThan(0);
-      expect(trigger.maxDeliveries).toBeLessThanOrEqual(10);
+      // Bounded, but large enough for the backoff window in queue-retry.ts.
+      expect(trigger.maxDeliveries).toBe(QUEUE_MAX_DELIVERIES);
     }
     expect(triggers().map(({ trigger }) => trigger.topic).sort()).toEqual([
       "telebot-automation",

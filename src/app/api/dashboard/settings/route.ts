@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { deploymentPolicy, refuseUnlessPrivileged } from "@/core/config/deployment";
 import { getConfigResult } from "@/core/config/env";
 import { getQueryClient } from "@/core/db";
 import { guardDashboardRequest } from "@/core/dashboard";
@@ -57,7 +58,10 @@ export async function GET(request: Request) {
     );
   }
 
-  return NextResponse.json({ ok: true, ...view.data }, { headers: NO_STORE });
+  return NextResponse.json(
+    { ok: true, readOnly: !deploymentPolicy().privileged, ...view.data },
+    { headers: NO_STORE },
+  );
 }
 
 /**
@@ -66,11 +70,20 @@ export async function GET(request: Request) {
  *
  * Validation is server-side and authoritative: the browser form is a convenience,
  * never the validator.
+ *
+ * Production only: a preview deployment shows the current settings but cannot save
+ * them. The refusal comes before the database, so a preview save writes nothing and
+ * is never reported as a success.
  */
 export async function PATCH(request: Request) {
   const guard = guardDashboardRequest(request);
   const denied = guardResponse(guard);
   if (denied) return denied;
+
+  const refusal = refuseUnlessPrivileged();
+  if (refusal) {
+    return NextResponse.json(refusal, { status: 403, headers: NO_STORE });
+  }
 
   const config = getConfigResult();
   if (!config.ok) {

@@ -1,6 +1,7 @@
 import { getConfigResult } from "@/core/config/env";
 import { dbFail, dbOk, type DbResult, type QueryClient } from "./query-client";
 import { createSupabaseQueryClient } from "./supabase-query-client";
+import { applyWritePolicy } from "./write-policy";
 
 /**
  * The only place a Supabase client is constructed (AGENTS.md §3.3). Server-only:
@@ -9,6 +10,10 @@ import { createSupabaseQueryClient } from "./supabase-query-client";
  *
  * Missing or invalid configuration is reported as a typed failure; callers then
  * take the "not configured" path rather than crashing the deployment.
+ *
+ * Outside production the client is read-only: preview and development deployments
+ * share this project's environment variables, so the write policy is applied here,
+ * at the single point where the service-role client is built, and not per caller.
  */
 
 if (typeof window !== "undefined") {
@@ -41,7 +46,7 @@ export function getQueryClient(): DbResult<QueryClient> {
     };
   }
 
-  return dbOk(cache.client);
+  return dbOk(applyWritePolicy(cache.client));
 }
 
 /** Visible for tests only: drops the memoised client. */
