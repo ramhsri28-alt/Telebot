@@ -124,26 +124,47 @@ async function removeSchedule(client: SchedulesClient, name: string): Promise<vo
 }
 
 /**
- * Resolves the schedules client, or explains why there is nothing to sync.
+ * Where this process runs, as far as the scheduler is concerned.
  *
- * The decision is "am I running on Vercel", not "is a particular env var set":
- * running locally there is no scheduler to talk to, while on Vercel a missing or
- * rejected credential must surface as a warning rather than a silent no-op that
- * lets a save look applied when nothing was scheduled. The SDK resolves its own
- * OIDC token.
+ * Vercel sets `VERCEL` on every deployment and `VERCEL_ENV` to `production`,
+ * `preview` or `development`. The SDK always acts on the environment of the
+ * deployment that runs the code, so a preview can never reach the production
+ * schedules; this gate makes that explicit instead of relying on the SDK alone.
  */
-async function loadSchedulesClient(): Promise<
-  { ok: true; client: SchedulesClient } | { ok: false; warning: string }
-> {
-  if (!process.env.VERCEL) {
-    return { ok: false, warning: "scheduler_not_available_outside_vercel" };
+type SchedulerScope = "production" | "preview" | "off-vercel";
+
+function schedulerScope(): SchedulerScope {
+  if (!process.env.VERCEL) return "off-vercel";
+  return process.env.VERCEL_ENV === "production" ? "production" : "preview";
+}
+
+/**
+ * Opens the scheduler client, or returns the result the caller must report.
+ *
+ * The decision is "where am I running", not "is a particular env var set":
+ *  - off Vercel there is no scheduler to talk to, so the sync is a clean no-op;
+ *  - on a preview deployment the sync is skipped with a warning, so a preview
+ *    save can neither create nor move a production schedule;
+ *  - in production a missing or rejected credential must surface as a warning
+ *    rather than a silent no-op that lets a save look applied when nothing was
+ *    scheduled. The SDK resolves its own OIDC token.
+ */
+async function openScheduler(): Promise<{ client: SchedulesClient } | { result: AutomationSyncResult }> {
+  const scope = schedulerScope();
+
+  if (scope === "off-vercel") {
+    return { result: { ok: true, synced: false, warnings: [] } };
+  }
+
+  if (scope === "preview") {
+    return { result: { ok: true, synced: false, warnings: ["scheduler_preview_not_synced"] } };
   }
 
   try {
     const { Schedules } = await import("@vercel/schedules");
-    return { ok: true, client: Schedules };
+    return { client: Schedules };
   } catch {
-    return { ok: false, warning: "automation_scheduler_unavailable" };
+    return { result: { ok: false, synced: false, warnings: ["automation_scheduler_unavailable"] } };
   }
 }
 
@@ -151,14 +172,9 @@ export async function syncAutomationSchedules(
   settings: AutomationScheduleSettings,
 ): Promise<AutomationSyncResult> {
   const warnings: string[] = [];
-  const resolved = await loadSchedulesClient();
-  if (!resolved.ok) {
-    if (resolved.warning === "scheduler_not_available_outside_vercel") {
-      return { ok: true, synced: false, warnings };
-    }
-    warnings.push(resolved.warning);
-    return { ok: false, synced: false, warnings };
-  }
+  const opened = await openScheduler();
+  if ("result" in opened) return opened.result;
+  const client = opened.client;
 
   const entries: Array<[AutomationModule, AutomationSchedule]> = [
     ["earning", settings.earning],
@@ -171,14 +187,14 @@ export async function syncAutomationSchedules(
     const name = SCHEDULE_NAMES[module];
     try {
       if (schedule.enabled) {
-        await ensureSchedule(resolved.client, {
+        await ensureSchedule(client, {
           name,
           cron: nptTimeToUtcCron(schedule.time),
           topic: AUTOMATION_TOPIC,
           payload: { module, kind: "collection" },
         });
       } else {
-        await removeSchedule(resolved.client, name);
+        await removeSchedule(client, name);
       }
     } catch {
       allOk = false;
@@ -205,14 +221,9 @@ export async function syncDeliverySchedules(
   settings: DeliveryScheduleSettings,
 ): Promise<AutomationSyncResult> {
   const warnings: string[] = [];
-  const resolved = await loadSchedulesClient();
-  if (!resolved.ok) {
-    if (resolved.warning === "scheduler_not_available_outside_vercel") {
-      return { ok: true, synced: false, warnings };
-    }
-    warnings.push(resolved.warning);
-    return { ok: false, synced: false, warnings };
-  }
+  const opened = await openScheduler();
+  if ("result" in opened) return opened.result;
+  const client = opened.client;
 
   const times = settings.notificationsEnabled
     ? effectiveDeliveryTimes({
@@ -227,10 +238,10 @@ export async function syncDeliverySchedules(
     const time = times[slot];
     try {
       if (time === undefined) {
-        await removeSchedule(resolved.client, name);
+        await removeSchedule(client, name);
         continue;
       }
-      await ensureSchedule(resolved.client, {
+      await ensureSchedule(client, {
         name,
         cron: nptTimeToUtcCron(time),
         topic: DELIVERY_TOPIC,

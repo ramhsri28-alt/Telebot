@@ -1,27 +1,31 @@
 {
-    "$schema":  "https://openapi.vercel.sh/vercel.json",
-    "crons":  [
-                  {
-                      "path":  "/api/cron/deliver",
-                      "schedule":  "15 0 * * *"
-                  }
-              ],
-    "functions":  {
-                      "src/app/api/queues/automation/route.ts":  {
-                                                                     "experimentalTriggers":  [
-                                                                                                  {
-                                                                                                      "type":  "queue/v2beta",
-                                                                                                      "topic":  "telebot-automation"
-                                                                                                  }
-                                                                                              ]
-                                                                 },
-                      "src/app/api/queues/delivery/route.ts":  {
-                                                                   "experimentalTriggers":  [
-                                                                                                {
-                                                                                                    "type":  "queue/v2beta",
-                                                                                                    "topic":  "telebot-delivery"
-                                                                                                }
-                                                                                            ]
-                                                               }
-                  }
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cron/deliver",
+      "schedule": "15 0 * * *"
+    }
+  ],
+  "functions": {
+    "src/app/api/queues/automation/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "telebot-automation",
+          "retryAfterSeconds": 60,
+          "maxDeliveries": 6
+        }
+      ]
+    },
+    "src/app/api/queues/delivery/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "telebot-delivery",
+          "retryAfterSeconds": 60,
+          "maxDeliveries": 6
+        }
+      ]
+    }
+  }
 }

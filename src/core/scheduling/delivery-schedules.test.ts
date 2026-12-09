@@ -90,6 +90,7 @@ beforeEach(() => {
   calls.enabled = [];
   calls.failCreate = false;
   process.env.VERCEL = "1";
+  process.env.VERCEL_ENV = "production";
 });
 
 afterEach(() => {
@@ -104,8 +105,38 @@ async function sync() {
 }
 
 describe("syncDeliverySchedules", () => {
+  it("never moves a production slot from a preview deployment", async () => {
+    process.env.VERCEL_ENV = "preview";
+    const { syncDeliverySchedules } = await sync();
+    const result = await syncDeliverySchedules({
+      notificationsEnabled: true,
+      deliveriesPerDay: 1,
+      deliveryTimes: ["12:00"],
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.synced).toBe(false);
+    expect(result.warnings).toEqual(["scheduler_preview_not_synced"]);
+    expect(calls.create).toHaveLength(0);
+    expect(calls.update).toHaveLength(0);
+  });
+
+  it("registers the owner's 12:00 Nepal delivery as `15 6 * * *` UTC", async () => {
+    const { syncDeliverySchedules } = await sync();
+    await syncDeliverySchedules({
+      notificationsEnabled: true,
+      deliveriesPerDay: 1,
+      deliveryTimes: ["12:00"],
+    });
+
+    expect(schedules("telebot-delivery-")).toEqual([
+      { name: "telebot-delivery-slot-1", cron: "15 6 * * *" },
+    ]);
+  });
+
   it("is a no-op outside Vercel, where there is no scheduler to call", async () => {
     delete process.env.VERCEL;
+    delete process.env.VERCEL_ENV;
     const { syncDeliverySchedules } = await sync();
     const result = await syncDeliverySchedules({
       notificationsEnabled: true,

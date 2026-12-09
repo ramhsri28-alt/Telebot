@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Handler = (message: {
-  payload?: { module?: string; kind?: string };
-  name: string;
-}) => Promise<void>;
+type Handler = (
+  message: { payload?: { module?: string; kind?: string }; name: string },
+  metadata?: { messageId?: string },
+) => Promise<void>;
 
 const captured = vi.hoisted(() => ({ handler: null as Handler | null }));
 
@@ -56,9 +56,16 @@ describe("automation queue consumer", () => {
     ).rejects.toThrow(/news_collection_failed:503/);
   });
 
-  it("rejects an unknown module instead of guessing", async () => {
+  it("acknowledges a module that no longer exists instead of retrying it", async () => {
+    // A throw would retry a message that can never succeed until it expires.
     await expect(
-      dispatch({ name: "queue-job", payload: { module: "loksewa" } }),
-    ).rejects.toThrow(/unknown_automation_module:loksewa/);
+      dispatch({ name: "telebot-loksewa-collection", payload: { module: "loksewa" } }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("acknowledges a kind this consumer does not handle", async () => {
+    await expect(
+      dispatch({ name: "telebot-career-collection", payload: { module: "career", kind: "digest" } }),
+    ).resolves.toBeUndefined();
   });
 });
