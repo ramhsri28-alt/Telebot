@@ -116,7 +116,7 @@ export async function persistCareer(input: PersistCareerInput): Promise<Result<P
       module: "career" as const,
       score: item.score,
       scoreBreakdown: item.breakdown,
-      priorityClass: item.opportunityType,
+      priorityClass: null,
       eligibilityStatus: item.eligibilityStatus,
       eligibilityVerdicts: item.verdicts,
       status: item.status,

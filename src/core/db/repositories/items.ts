@@ -87,17 +87,31 @@ async function findByUrlHashes(
   db: QueryClient,
   urlHashes: readonly string[],
 ): Promise<DbResult<ItemRow[]>> {
-  if (urlHashes.length === 0) return dbOk([]);
+  const uniqueHashes = [...new Set(urlHashes)];
+  if (uniqueHashes.length === 0) return dbOk([]);
 
-  const result = await db.table<unknown>("items").select({
-    columns: ITEM_COLUMNS,
-    filters: [{ column: "url_hash", op: "in", value: urlHashes }],
-    limit: urlHashes.length,
-  });
-  if (!result.ok) return result;
-  return parseRows(itemRowSchema, result.data);
+  const rows: ItemRow[] = [];
+  const batchSize = 100;
+
+  for (let offset = 0; offset < uniqueHashes.length; offset += batchSize) {
+    const batch = uniqueHashes.slice(offset, offset + batchSize);
+
+    const result = await db.table<unknown>("items").select({
+      columns: ITEM_COLUMNS,
+      filters: [{ column: "url_hash", op: "in", value: batch }],
+      limit: batch.length,
+    });
+
+    if (!result.ok) return result;
+
+    const parsed = parseRows(itemRowSchema, result.data);
+    if (!parsed.ok) return parsed;
+
+    rows.push(...parsed.data);
+  }
+
+  return dbOk(rows);
 }
-
 async function findByIds(db: QueryClient, ids: readonly string[]): Promise<DbResult<ItemRow[]>> {
   if (ids.length === 0) return dbOk([]);
 

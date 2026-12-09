@@ -69,6 +69,32 @@ describe("itemsRepo", () => {
     expect(missing.ok && missing.data.length).toBe(0);
   });
 
+  it("looks up more than 100 URL hashes in bounded batches", async () => {
+    const db = setup();
+    const records = Array.from({ length: 205 }, (_, index) => {
+      const hash = index.toString(16).padStart(64, "0");
+      return {
+        ...baseItem,
+        url: `https://example.com/gig-${index}`,
+        canonicalUrl: `https://example.com/gig-${index}`,
+        urlHash: hash,
+        identityKey: hash,
+      };
+    });
+
+    const inserted = await itemsRepo.upsertMany(db.client, records);
+    expect(inserted.ok).toBe(true);
+    if (!inserted.ok) return;
+
+    const hashes = records.map((record) => record.urlHash);
+    const found = await itemsRepo.findByUrlHashes(db.client, hashes);
+
+    expect(found.ok).toBe(true);
+    if (!found.ok) return;
+
+    expect(found.data).toHaveLength(205);
+    expect(new Set(found.data.map((row) => row.url_hash)).size).toBe(205);
+  });
   it("returns an empty result for an empty batch instead of querying", async () => {
     const db = setup();
     const result = await itemsRepo.upsertMany(db.client, []);
