@@ -310,7 +310,7 @@ describe("enrichCollected", () => {
     const item = result.data.items[0];
     expect(item?.eligibilityStatus).toBe("needs_confirmation");
     expect(item?.verdicts.find((verdict) => verdict.gate === "country")?.verdict).toBe("unknown");
-    expect(result.data.counts.qualified).toBe(0);
+    expect(result.data.counts.qualified).toBe(1);
   });
 
   it("keeps a listing with no stated pay but still records the nulls", () => {
@@ -388,6 +388,12 @@ describe("enrichCollected", () => {
       "Fix Flask endpoint bug",
       "Patch Rails background job",
       "Correct Symfony console bug",
+      "Design a logo",
+      "Write product descriptions",
+      "Translate a menu",
+      "Edit a video",
+      "Test a mobile app",
+      "Scrape a price list",
     ];
 
     const many = headlines.map((title, index) =>
@@ -401,9 +407,56 @@ describe("enrichCollected", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.data.items).toHaveLength(9);
-    expect(result.data.counts.qualified).toBe(6);
-    expect(result.data.counts.actionable).toBe(9);
+    expect(result.data.items).toHaveLength(15);
+    expect(result.data.counts.qualified).toBe(12);
+    expect(result.data.counts.actionable).toBe(15);
+  });
+
+  it("excludes every 18+ wording for an owner under 18", () => {
+    const phrases = [
+      "Must be 18 or older. Remote worldwide. Pays $20/hour by bank transfer.",
+      "Applicants must be 18 years of age. Remote worldwide. Pays $20/hour by bank transfer.",
+      "18+ only. Remote worldwide. Pays $20/hour by bank transfer.",
+      "Open to adults only. Remote worldwide. Pays $20/hour by bank transfer.",
+      "Candidates should be 18 years old. Remote worldwide. Pays $20/hour by bank transfer.",
+      "Must be eighteen or older. Remote worldwide. Pays $20/hour by bank transfer.",
+    ];
+
+    for (const summary of phrases) {
+      const result = enrichCollected({
+        items: [raw({ platformMinAge: null, summary })],
+        owner: OWNER,
+        now: TEST_NOW,
+      });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.data.items[0]?.eligibilityStatus).toBe("ineligible");
+      expect(result.data.items[0]?.verdicts.find((verdict) => verdict.gate === "age")?.verdict).toBe("fail");
+      expect(result.data.counts.qualified).toBe(0);
+    }
+  });
+
+  it("rejects a senior-level role by its title", () => {
+    const result = enrichCollected({
+      items: [raw({ title: "Senior React developer needed" })],
+      owner: OWNER,
+      now: TEST_NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.items[0]?.rejectionReason).toBe("seniority_mismatch");
+    expect(result.data.counts.qualified).toBe(0);
+  });
+
+  it("keeps a bare country mention from becoming a restriction", () => {
+    const facts = eligibilityFactsFor({
+      text: "Our team is based in the US and we hire worldwide. Remote role.",
+      platformMinAge: null,
+      platformRequiresAdult: null,
+    });
+    expect(facts.countryScope).toBe("worldwide");
   });
 
   it("rejects a scheme before it can be scored", () => {

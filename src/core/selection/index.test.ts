@@ -89,19 +89,19 @@ describe("selectBriefing", () => {
     expect(result.data.counts.ineligible).toBe(0);
   });
 
-  it("caps the briefing at six regardless of a larger requested limit", () => {
-    const candidates = Array.from({ length: 8 }, (_, index) => candidate(`c${index}`));
+  it("caps the briefing at twenty regardless of a larger requested limit", () => {
+    const candidates = Array.from({ length: 25 }, (_, index) => candidate(`c${index}`));
     const result = selectBriefing({
       owner: { age: 17, country: "NP" },
       now: NOW,
-      limit: 10,
+      limit: 25,
       candidates,
     });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.data.selected).toHaveLength(6);
-    expect(result.data.counts.overLimit).toBe(2);
+    expect(result.data.selected).toHaveLength(20);
+    expect(result.data.counts.overLimit).toBe(5);
   });
 
   it("rejects candidates below the quality bar", () => {

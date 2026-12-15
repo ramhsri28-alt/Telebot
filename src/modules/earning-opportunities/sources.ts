@@ -21,6 +21,53 @@ import type { EarningSource } from "./contract";
 
 export const EARNING_SOURCES: readonly EarningSource[] = [
   {
+    key: "weworkremotely-all",
+    name: "We Work Remotely — All jobs",
+    url: "https://weworkremotely.com/remote-jobs.rss",
+    kind: "rss",
+    parserKey: "weworkremotely.rss",
+    language: "en",
+    trust: 80,
+    fetchOrder: 5,
+    isEnabled: true,
+    platformMinAge: null,
+    platformRequiresAdult: null,
+    notes:
+      "Official RSS feed for every remote category (programming, design, support, marketing and more). Robots.txt is honoured before every fetch.",
+  },
+  {
+    key: "freelancer-fixed-projects",
+    name: "Freelancer — Fixed-price projects",
+    url: "https://www.freelancer.com/api/projects/0.1/projects/active/?limit=50&project_types[]=fixed",
+    kind: "json",
+    parserKey: "freelancer.json",
+    language: "en",
+    trust: 60,
+    fetchOrder: 15,
+    isEnabled: true,
+    platformMinAge: null,
+    platformRequiresAdult: null,
+    urlBase: "https://www.freelancer.com/projects/",
+    notes:
+      "Public Freelancer.com API for active fixed-price projects. The API returns a relative project path, which is resolved against the site's documented /projects/ URL. One request per day.",
+  },
+  {
+    key: "himalayas-jobs",
+    name: "Himalayas — Remote jobs",
+    url: "https://himalayas.app/jobs/api?limit=100",
+    kind: "json",
+    parserKey: "himalayas.json",
+    language: "en",
+    trust: 75,
+    fetchOrder: 25,
+    isEnabled: true,
+    platformMinAge: null,
+    platformRequiresAdult: null,
+    locationIsRestriction: true,
+    notes:
+      "Public JSON API published by Himalayas for remote job listings. Its locationRestrictions field is treated as an eligibility restriction, not an office address.",
+  },
+  {
     key: "weworkremotely-programming",
     name: "We Work Remotely — Programming",
     url: "https://weworkremotely.com/categories/remote-programming-jobs.rss",
@@ -59,11 +106,14 @@ export const EARNING_SOURCES: readonly EarningSource[] = [
     language: "en",
     trust: 75,
     fetchOrder: 30,
-    isEnabled: true,
+    // Disabled 2026-12-15: remotive.com/robots.txt disallows /api/*, so the
+    // collector refuses the request (disallowed_by_robots_txt). The API is not
+    // used against the publisher's rules.
+    isEnabled: false,
     platformMinAge: null,
     platformRequiresAdult: null,
     notes:
-      "Documented public API for the software-development category. Listings are employer-submitted and link to the original posting.",
+      "Disabled 2026-12-15: remotive.com/robots.txt disallows /api/*, so the collector refuses the request. Re-enable only if the publisher allows API access.",
   },
   {
     key: "jobicy",
@@ -89,11 +139,29 @@ export const EARNING_SOURCES: readonly EarningSource[] = [
     language: "en",
     trust: 60,
     fetchOrder: 50,
-    isEnabled: true,
+    // Disabled 2026-12-15: the API answers with a ~2.4 MB body, above the
+    // 2 MB fetch cap, so every request fails with response_too_large.
+    isEnabled: false,
     platformMinAge: null,
     platformRequiresAdult: null,
     notes:
-      "Public job-board API (documented, paginated JSON). European-heavy, so the country gate usually reports unknown — that is the honest outcome, not a reason to skip the check.",
+      "Disabled 2026-12-15: the API returns ~2.4 MB, above the 2 MB fetch cap, so every request fails with response_too_large. Re-enable if a smaller endpoint is published.",
+  },
+  {
+    key: "devfolio-hackathons",
+    name: "Devfolio — Hackathons",
+    url: "https://api.devfolio.co/api/hackathons?page=1",
+    kind: "json",
+    parserKey: "devfolio.json",
+    language: "en",
+    trust: 60,
+    fetchOrder: 55,
+    isEnabled: true,
+    platformMinAge: null,
+    platformRequiresAdult: null,
+    urlTemplate: "https://{slug}.devfolio.co/",
+    notes:
+      "Public Devfolio API for open hackathons. The API returns a slug but no link, so the link is built from Devfolio's own event subdomain pattern (verified HTTP 200 on 2026-12-15).",
   },
   {
     key: "devpost-hackathons",

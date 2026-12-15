@@ -2,7 +2,12 @@ import { eligibilityStatus, evaluateEligibility, type EligibilityFacts, type Own
 import { canonicalizeUrl, dedupeCandidates, urlIdentity } from "@/core/research";
 import { selectBriefing, type SelectionCandidate } from "@/core/selection";
 import { nepalDate } from "@/shared/utils/nepal-time";
-import { scoreItem, type PriorityClass, type ScoreInput } from "@/shared/utils/scoring";
+import {
+  scoreItem,
+  type PriorityClass,
+  type ScoreInput,
+  type ScoreWeights,
+} from "@/shared/utils/scoring";
 import { collapseWhitespace, normalizeTitle } from "@/shared/utils/text";
 import { ok, type Result } from "@/shared/types/result";
 import type { EligibilityStatus } from "@/core/db";
@@ -31,6 +36,22 @@ import {
  * Missing information becomes `null` (and therefore `unknown` at the gate), never
  * a guess.
  */
+
+/** How many opportunities one daily briefing may list. */
+export const EARNING_DAILY_LIMIT = 12;
+/** Lower bar for a listing whose details are missing but not contradicted. */
+export const EARNING_MIN_SCORE = 20;
+
+/** The module targets small paid work, so priority class matters more than trust. */
+export const EARNING_WEIGHTS: ScoreWeights = {
+  priority: 0.4,
+  recency: 0.15,
+  deadline: 0.1,
+  compensation: 0.15,
+  trust: 0.05,
+  keywords: 0.1,
+  remote: 0.05,
+};
 
 const MONTHS: Record<string, number> = {
   jan: 1,
@@ -122,11 +143,21 @@ const APPLICATION_FEE_PATTERNS =
 const UNCOMPENSATED_PATTERNS =
   /\b(unpaid|no pay|without pay|not paid|volunteer(?:ing)? only|for free|equity only|revenue share only|commission only|internship unpaid)\b/i;
 
+/**
+ * Senior and management roles are not small paid work for this owner. The check
+ * reads the title only, so a summary that mentions a "senior team" is not enough.
+ */
+const SENIORITY_PATTERN =
+  /\b(senior|sr\.?|staff|principal|director|vice president|vp|chief|head of|architect|supervisor|(?:team|project|product|engineering|sales|account|marketing|operations|program|general)\s+manager)\b/i;
+
 const ADULT_PATTERNS =
-  /\b(must be 18|18\+|18 years or older|aged 18|age 18|at least 18|over 18|legal adult|adults only)\b/i;
+  /(?:\b(?:must be 18|18 years? (?:or older|or over|or above|and older|and over|and above|of age)|18 years? old|18 or (?:older|over|above)|aged 18|age 18|minimum age(?: of)? 18|at least 18|over 18|legal adult|adults? only|eighteen)\b|\b(?:18|21)\s*\+(?!\s*(?:\/|per\b|an?\s*(?:hour|hr)|hour|hr\b|k\b)))/i;
 
 const MINOR_AGE_PATTERN =
   /\b(?:must be|minimum age(?: of)?|at least|aged?)\s*(1[3-9]|[2-9]\d)\b/i;
+
+const AGE_PLUS_PATTERN =
+  /\b(?:ages?\s*)?(1[3-9]|[2-9]\d)\s*(?:\+|plus|or (?:older|above|over)|and (?:older|up|above))\b/i;
 
 const ADULT_PAYOUT_PATTERN =
   /\b(?:18\+? (?:to|required to) (?:receive|open|verify)|kyc (?:requires|needs) (?:18|adult)|adult bank account required)\b/i;
@@ -147,22 +178,57 @@ const NEPAL_PAYOUT_TOKENS: readonly { pattern: RegExp; method: string }[] = [
     method: "bank_np",
   },
   { pattern: /\bpaypal\b/i, method: "paypal" },
-  { pattern: /\bwire transfer\b|\bbank transfer\b|\bdirect deposit\b/i, method: "bank_transfer" },
-  { pattern: /\bcrypto|usdt|bitcoin|ethereum\b/i, method: "crypto" },
+  {
+    pattern: /\bwire transfer\b|\bbank transfer\b|\bdirect deposit\b|\bbank deposit\b|\bach transfer\b/i,
+    method: "bank_transfer",
+  },
+  { pattern: /\bcrypto|usdt|bitcoin|ethereum|usdc\b/i, method: "crypto" },
 ];
 
-const COUNTRY_EXCLUSIONS: readonly { pattern: RegExp; scope: string }[] = [
-  {
-    pattern:
-      /\b(?:usa|u\.s\.|united states|us[ -](?:only|based|residents?|citizens?))\b/i,
-    scope: "United States only",
-  },
-  { pattern: /\b(?:eu|europe)(?:[ -]only| only)?\b/i, scope: "EU only" },
-  { pattern: /\b(?:uk|united kingdom)(?:[ -]only| only)?\b/i, scope: "UK only" },
-  { pattern: /\bcanada(?:[ -]only| only)?\b/i, scope: "Canada only" },
-  { pattern: /\baustralia(?:[ -]only| only)?\b/i, scope: "Australia only" },
-  { pattern: /\bindia(?:[ -]only| only)?\b/i, scope: "India only" },
+/**
+ * Countries that commonly appear as an explicit restriction. A match needs
+ * restriction wording ("US only", "must be based in the EU", "authorised to work
+ * in Canada"); a bare country name is not enough.
+ */
+const RESTRICTED_COUNTRIES: readonly { scope: string; aliases: readonly string[] }[] = [
+  { scope: "United States only", aliases: ["us", "usa", "u\\.s\\.", "united states", "america"] },
+  { scope: "EU only", aliases: ["eu", "europe", "european union"] },
+  { scope: "UK only", aliases: ["uk", "u\\.k\\.", "united kingdom", "britain"] },
+  { scope: "Canada only", aliases: ["canada", "canadian"] },
+  { scope: "Australia only", aliases: ["australia", "australian"] },
+  { scope: "India only", aliases: ["india", "indian"] },
+  { scope: "Germany only", aliases: ["germany", "german"] },
+  { scope: "Philippines only", aliases: ["philippines", "filipino"] },
+  { scope: "Pakistan only", aliases: ["pakistan", "pakistani"] },
+  { scope: "Nigeria only", aliases: ["nigeria", "nigerian"] },
+  { scope: "Kenya only", aliases: ["kenya", "kenyan"] },
+  { scope: "Brazil only", aliases: ["brazil", "brazilian"] },
+  { scope: "South Africa only", aliases: ["south africa", "south african"] },
 ];
+
+function restrictionPatterns(alias: string): RegExp[] {
+  return [
+    new RegExp(
+      `\\b(?:${alias})(?:[ -](?:only|based|residents?|citizens?|nationals?|candidates?|applicants?|workers?|employees?|remote))\\b`,
+      "i",
+    ),
+    new RegExp(
+      `\\b(?:only|open to|available to|restricted to|hiring)\\b[^.\\n]{0,30}\\b(?:in|from|within|to)\\s+(?:the\\s+)?(?:${alias})\\b`,
+      "i",
+    ),
+    new RegExp(
+      `\\b(?:must|need to|required to|have to)\\b[^.\\n]{0,30}\\b(?:reside|live|be based|be located|be a resident|work)\\b[^.\\n]{0,20}\\b(?:in|from|within)\\s+(?:the\\s+)?(?:${alias})\\b`,
+      "i",
+    ),
+    new RegExp(`\\bauthori[sz]ed to work in (?:the\\s+)?(?:${alias})\\b`, "i"),
+  ];
+}
+
+const COUNTRY_EXCLUSIONS: readonly { scope: string; patterns: readonly RegExp[] }[] =
+  RESTRICTED_COUNTRIES.map((country) => ({
+    scope: country.scope,
+    patterns: country.aliases.flatMap(restrictionPatterns),
+  }));
 
 /**
  * Compensation extraction.
@@ -319,6 +385,8 @@ export function classifyPriority(text: string): PriorityClass {
 
 export type RejectionInput = {
   text: string;
+  /** Title only; used for the seniority check. */
+  title?: string;
   pay: Compensation;
   deadline: string | null;
   todayKey: string;
@@ -328,6 +396,7 @@ export type RejectionInput = {
 export function rejectionOf(input: RejectionInput): string | null {
   if (PROHIBITED_PATTERNS.test(input.text)) return "prohibited_scheme";
   if (APPLICATION_FEE_PATTERNS.test(input.text)) return "application_fee_required";
+  if (input.title && SENIORITY_PATTERN.test(input.title)) return "seniority_mismatch";
   if (input.pay.min === null && UNCOMPENSATED_PATTERNS.test(input.text)) return "uncompensated";
   if (input.deadline !== null && input.deadline < input.todayKey) return "expired_deadline";
   return null;
@@ -335,21 +404,42 @@ export function rejectionOf(input: RejectionInput): string | null {
 
 function detectMinAge(text: string): number | null {
   if (ADULT_PATTERNS.test(text)) return 18;
-  const match = MINOR_AGE_PATTERN.exec(text);
+  const match = MINOR_AGE_PATTERN.exec(text) ?? AGE_PLUS_PATTERN.exec(text);
   if (!match) return null;
   const value = Number(match[1]);
   return Number.isFinite(value) && value >= 13 && value <= 99 ? value : null;
 }
 
-function detectCountryScope(text: string): string | null {
+function detectCountryScope(
+  text: string,
+  location?: string | null,
+  locationIsRestriction?: boolean,
+): string | null {
+  const haystack = collapseWhitespace(`${text}. ${location ?? ""}`);
+
   for (const exclusion of COUNTRY_EXCLUSIONS) {
-    if (exclusion.pattern.test(text)) return exclusion.scope;
+    if (exclusion.patterns.some((pattern) => pattern.test(haystack))) return exclusion.scope;
   }
-  if (/\b(worldwide|world-wide|anywhere in the world|work from anywhere|global(?:ly)? remote|any country)\b/i.test(text)) {
+  if (
+    /\b(worldwide|world-wide|anywhere(?: in the world)?|work from anywhere|global(?:ly)? remote|remote (?:worldwide|global)|any country|all countries|international applicants)\b/i.test(
+      haystack,
+    )
+  ) {
     return "worldwide";
   }
-  if (/\b(nepal|nepali)\b/i.test(text)) return "Nepal";
-  if (/\b(remote|work from home|distributed team|fully remote)\b/i.test(text)) return "remote";
+  if (/\b(nepal|nepali)\b/i.test(haystack)) return "Nepal";
+
+  // A source that labels its location field as a restriction (for example
+  // Himalayas' locationRestrictions) states who may apply, not where the office is.
+  if (locationIsRestriction === true && location && location.trim().length > 0) {
+    const cleaned = collapseWhitespace(location);
+    if (/worldwide|anywhere|global/i.test(cleaned)) return "worldwide";
+    if (/nepal/i.test(cleaned)) return "Nepal";
+    if (/remote/i.test(cleaned)) return "remote";
+    return `${cleaned} only`;
+  }
+
+  if (/\b(remote|work from home|distributed team|fully remote)\b/i.test(haystack)) return "remote";
   return null;
 }
 
@@ -370,6 +460,8 @@ export function eligibilityFactsFor(input: {
   text: string;
   platformMinAge: number | null;
   platformRequiresAdult: boolean | null;
+  location?: string | null;
+  locationIsRestriction?: boolean;
 }): EligibilityFacts {
   const guardianEvidence = GUARDIAN_PATTERN.test(input.text);
   const minAge = input.platformMinAge ?? detectMinAge(input.text);
@@ -381,7 +473,7 @@ export function eligibilityFactsFor(input: {
   return {
     minAge,
     requiresAge18: requiresAge18 ? true : null,
-    countryScope: detectCountryScope(input.text),
+    countryScope: detectCountryScope(input.text, input.location, input.locationIsRestriction),
     paymentMethods: detectPaymentMethods(input.text),
     payoutRequiresAdult: ADULT_PAYOUT_PATTERN.test(input.text) ? true : null,
     guardianAllowed: guardianEvidence ? true : null,
@@ -479,7 +571,9 @@ export function enrichCollected(input: EnrichInput): Result<EnrichOutcome> {
 
     const entry = group.primary.entry;
     const { raw } = entry;
-    const text = collapseWhitespace(`${raw.title}. ${raw.summary}`);
+    const text = collapseWhitespace(
+      [raw.title, raw.summary, raw.tags.join(" "), raw.location ?? ""].join(". "),
+    );
     const pay = parseCompensation(text);
     const deadline = parseDeadline(text);
     const priorityClass = classifyPriority(text);
@@ -487,10 +581,12 @@ export function enrichCollected(input: EnrichInput): Result<EnrichOutcome> {
       text,
       platformMinAge: raw.platformMinAge,
       platformRequiresAdult: raw.platformRequiresAdult,
+      location: raw.location ?? null,
+      locationIsRestriction: raw.locationIsRestriction === true,
     });
     const verdicts = evaluateEligibility(facts, input.owner);
     const eligibility = eligibilityStatus(verdicts, { facts, owner: input.owner });
-    const rejection = rejectionOf({ text, pay, deadline, todayKey });
+    const rejection = rejectionOf({ text, title: raw.title, pay, deadline, todayKey });
     const status = rejection
       ? rejection === "expired_deadline"
         ? "expired"
@@ -506,7 +602,7 @@ export function enrichCollected(input: EnrichInput): Result<EnrichOutcome> {
       keywordMatches: countKeywordMatches(text),
       isRemote: detectRemote(text) ?? undefined,
     };
-    const scored = scoreItem({ ...scoreInput, now: input.now }, undefined);
+    const scored = scoreItem({ ...scoreInput, now: input.now }, EARNING_WEIGHTS);
 
     items.push({
       identityKey: entry.urlHash,
@@ -564,7 +660,13 @@ export function enrichCollected(input: EnrichInput): Result<EnrichOutcome> {
     candidates,
     owner: input.owner,
     now: input.now,
-    limit: input.limit,
+    limit: input.limit ?? EARNING_DAILY_LIMIT,
+    minScore: EARNING_MIN_SCORE,
+    weights: EARNING_WEIGHTS,
+    // Most job feeds do not state a payout route or a country scope. Those
+    // listings are shown with a "Needs confirmation" label instead of being
+    // dropped; a listing that fails a gate is still excluded.
+    includeNeedsConfirmation: true,
   });
   if (!selection.ok) return selection;
 

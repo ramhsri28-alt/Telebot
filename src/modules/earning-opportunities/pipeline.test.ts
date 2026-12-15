@@ -188,7 +188,7 @@ describe("earning module run", () => {
     if (!outcome.ok) return;
 
     expect(outcome.data.status).toBe("ok");
-    expect(outcome.data.counts.qualified).toBe(2);
+    expect(outcome.data.counts.qualified).toBe(3);
     expect(outcome.data.persist).toMatchObject({ created: 3, details: 3, memberships: 3 });
     expect(outcome.data.delivery).toMatchObject({ attempted: true, sent: 1 });
     expect(telegram?.sent).toHaveLength(1);
@@ -199,8 +199,9 @@ describe("earning module run", () => {
     expect(text).toContain("Eligibility: Directly eligible");
     expect(text).toContain("Nepal: pass — Scope is worldwide");
     expect(text).toContain("Pay: NPR 5,000 / project (as stated)");
-    // The needs_confirmation listing is stored but never presented as eligible.
-    expect(text).not.toContain("Junior data entry assistant");
+    // The needs_confirmation listing is shown with a label, never as eligible.
+    expect(text).toContain("Junior data entry assistant");
+    expect(text).toContain("Eligibility: Needs confirmation");
 
     expect(fake.rows("items")).toHaveLength(3);
     expect(fake.rows("runs")).toHaveLength(1);

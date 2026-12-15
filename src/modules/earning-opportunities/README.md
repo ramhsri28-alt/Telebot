@@ -22,6 +22,10 @@ this workspace (no deployment, no hosted database), so the first real run is sti
 
 | Source | Kind | Why it is legitimate |
 |---|---|---|
+| We Work Remotely — All jobs | RSS | Official feed for every remote category; employer-submitted roles. |
+| Freelancer — Fixed-price projects | JSON | Public API for active fixed-price projects; links resolve to the site's /projects/ pages. |
+| Himalayas — Remote jobs | JSON | Public API; its locationRestrictions field is read as an eligibility restriction. |
+| Devfolio — Hackathons | JSON | Public API; the event link is built from Devfolio's own `{slug}.devfolio.co` pattern. |
 | We Work Remotely — Programming | RSS | Feed published for readers; employer-submitted remote roles. |
 | Remote OK | JSON | Public API documented for developers (attribution + link back). |
 | Remotive — Software Development | JSON | Documented public API for the software-dev category. |
@@ -56,9 +60,10 @@ of the posting:
 | `country` | Stated scope: worldwide / anywhere / Nepal → pass; "United States only", "EU only", "India only", … → fail; "remote" alone or nothing → `unknown`. |
 | `payment` | Named payout routes: eSewa, Khalti, IME Pay, ConnectIPS, Nepali bank transfer, Payoneer, Wise, gift card → pass; PayPal-only or crypto-only → fail; nothing stated → `unknown`. |
 
-`unknown` is never a pass. Only `directly_eligible` and `guardian_permitted` items enter the briefing.
-`guardian_permitted` requires the posting to state that a minor may apply with parental consent — it is
-never inferred, and it never substitutes for an 18+ requirement.
+`unknown` is never a pass. `directly_eligible` and `guardian_permitted` items are shown as confirmed.
+An item with an `unknown` gate is also listed, but only with the visible `Needs confirmation` label and
+the reason. A `fail` is always excluded. `guardian_permitted` requires the posting to state that a minor
+may apply with parental consent — it is never inferred, and it never substitutes for an 18+ requirement.
 
 ## Ranking
 
@@ -70,7 +75,7 @@ priority class (coding_micro → website_build → ai_automation → scraping �
 recency · deadline proximity · stated pay · source trust · keyword matches · remote
 ```
 
-The daily limit is 6 and the target is 5–6 **when that many qualify**. The ranker never pads: it returns
+The daily limit is 12 and the target is 5–6 **when that many qualify**. The ranker never pads: it returns
 what passes the gates and the quality bar, and the briefing states the shortfall and why.
 
 ## Persistence
@@ -97,9 +102,9 @@ briefing is held, and the next fire retries. `401`/`503` — auth/configuration.
 
 ## Known limits (honest)
 
-- Conversely, an unstated payout or country scope means most real postings land in
-  `needs_confirmation` and stay out of the briefing. That is the requirements' rule ("unknown is not a
-  pass"), not a bug — but it means the daily list can legitimately be empty.
+- An unstated payout or country scope means most real postings land in `needs_confirmation`. They are
+  now listed with that label, so the daily list is no longer empty just because a feed omits details.
+  A posting that clearly fails a gate is still excluded.
 - Compensation parsing is conservative: no currency marker → no amount. Mixed formats ("Rs 40k–50k a
   month + equity") record the numeric range only.
 - Devpost is the only HTML source; if its markup changes the source fails visibly and the run reports

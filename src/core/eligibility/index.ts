@@ -155,6 +155,16 @@ function evaluateCountry(facts: EligibilityFacts, owner: OwnerProfile): GateVerd
     return { gate: "country", verdict: "pass", reason: "Scope is worldwide" };
   }
 
+  // Any other explicit "X only" scope excludes Nepal, even when X is not in the
+  // short list above (for example "Germany only" or "Nigeria only").
+  if (/\bonly\b/.test(scope)) {
+    return {
+      gate: "country",
+      verdict: "fail",
+      reason: `Restricted to ${facts.countryScope}; owner is in ${owner.country}`,
+    };
+  }
+
   if (scope.includes("remote") && scope.split(/\s+/).length <= 3) {
     return {
       gate: "country",

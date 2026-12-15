@@ -78,18 +78,41 @@ async function loadRobots(http: HttpClient, origin: string): Promise<RobotsEntry
 
 function toRawItem(
   source: EarningSource,
-  raw: { title: string; summary: string; url: string | null; publishedAt: string | null; externalId: string | null; tags: string[]; language: string },
+  raw: {
+    title: string;
+    summary: string;
+    url: string | null;
+    publishedAt: string | null;
+    externalId: string | null;
+    tags: string[];
+    language: string;
+    location?: string | null;
+  },
 ): RawEarningItem | null {
   const title = collapseWhitespace(raw.title);
   if (title.length < MIN_TITLE_LENGTH) return null;
-  if (!raw.url) return null;
 
-  const guarded = assertFetchableUrl(raw.url);
+  // Some APIs return only a slug or a relative path. Build the link from the
+  // source's documented pattern; never guess a different destination.
+  let rawUrl = raw.url;
+  if (!rawUrl && source.urlTemplate && raw.externalId) {
+    rawUrl = source.urlTemplate.replace("{slug}", encodeURIComponent(raw.externalId));
+  }
+  if (!rawUrl) return null;
+  if (!/^https?:\/\//i.test(rawUrl) && source.urlBase) {
+    try {
+      rawUrl = new URL(rawUrl, source.urlBase).toString();
+    } catch {
+      return null;
+    }
+  }
+
+  const guarded = assertFetchableUrl(rawUrl);
   if (!guarded.ok) return null;
 
   // Canonicalisation happens here so an unparseable link is dropped at the
   // boundary rather than becoming a half-identified item downstream.
-  const canonical = canonicalizeUrl(raw.url);
+  const canonical = canonicalizeUrl(rawUrl);
   if (!canonical.ok) return null;
 
   return {
@@ -104,6 +127,8 @@ function toRawItem(
     externalId: raw.externalId,
     tags: raw.tags.slice(0, 8),
     language: raw.language === "ne" || raw.language === "other" ? raw.language : "en",
+    location: raw.location ?? null,
+    locationIsRestriction: source.locationIsRestriction === true,
     platformMinAge: source.platformMinAge,
     platformRequiresAdult: source.platformRequiresAdult,
   };

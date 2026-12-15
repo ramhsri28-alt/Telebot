@@ -54,7 +54,12 @@ const DEFAULT_ACCEPT = [
   "text/plain",
 ];
 
-const EXTRA_XML_JSON_TYPES = ["application/xhtml+xml", "application/feed+json"];
+const EXTRA_XML_JSON_TYPES = [
+  "application/xhtml+xml",
+  "application/feed+json",
+  "application/json",
+  "application/xml",
+];
 
 export type HttpResponse = {
   status: number;

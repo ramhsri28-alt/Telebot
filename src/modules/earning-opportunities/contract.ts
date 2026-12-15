@@ -65,6 +65,12 @@ export type EarningSource = {
   platformMinAge: number | null;
   /** The platform's terms require an adult account (18+) regardless of the post. */
   platformRequiresAdult: boolean | null;
+  /** Base URL used to resolve a relative link published by the source. */
+  urlBase?: string;
+  /** Template for a link the API does not return, for example `https://{slug}.devfolio.co/`. */
+  urlTemplate?: string;
+  /** The source's location field is an eligibility restriction, not an office address. */
+  locationIsRestriction?: boolean;
   notes: string;
 };
 
@@ -81,6 +87,10 @@ export type RawEarningItem = {
   externalId: string | null;
   tags: string[];
   language: Language;
+  /** Location or region the source published, when it has one. */
+  location?: string | null;
+  /** True when `location` is an eligibility restriction rather than an office address. */
+  locationIsRestriction?: boolean;
   platformMinAge: number | null;
   platformRequiresAdult: boolean | null;
 };

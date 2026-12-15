@@ -31,7 +31,7 @@ import { ok, type Result } from "@/shared/types/result";
  */
 
 export const DEFAULT_SELECTION_LIMIT = 6;
-export const MAX_SELECTION_LIMIT = 6;
+export const MAX_SELECTION_LIMIT = 20;
 export const DEFAULT_MIN_SCORE = 30;
 /** The product target from the requirements: 5–6 genuine items when they exist. */
 export const TARGET_MIN_ITEMS = 5;

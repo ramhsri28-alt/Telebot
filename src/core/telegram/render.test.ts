@@ -120,15 +120,15 @@ describe("daily briefing", () => {
     const text = briefingText([]);
 
     expect(text).toContain("No qualified opportunities today.");
-    expect(text).toContain("nothing is invented or padded");
+    expect(text).toContain("Nothing is invented or padded");
     expect(text).toContain("2026-12-05");
   });
 
   it("explains a short list instead of padding it", () => {
     const text = briefingText([makeEntry({}), makeEntry({})]);
 
-    expect(text).toContain("2 qualified opportunities");
-    expect(text).toContain("Only 2 met every requirement today");
+    expect(text).toContain("2 opportunities for you today");
+    expect(text).toContain("Only 2 could be listed today");
     expect(text).toContain("Nothing was added to reach the target");
   });
 

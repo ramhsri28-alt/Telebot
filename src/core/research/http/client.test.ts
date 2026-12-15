@@ -109,6 +109,14 @@ describe("createHttpClient", () => {
     expect(response.data.notModified).toBe(false);
   });
 
+  it("accepts a plain application/json response", async () => {
+    const response = await client.get(`http://127.0.0.1:${port}/json`);
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(response.data.contentType).toBe("application/json");
+    expect(response.data.body).toBe('{"items":[]}');
+  });
+
   it("refuses a loopback target unless the test hook is on", async () => {
     const strict = createHttpClient();
     const response = await strict.get(`http://127.0.0.1:${port}/feed`);

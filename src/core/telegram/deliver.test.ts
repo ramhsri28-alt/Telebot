@@ -309,7 +309,7 @@ describe("empty and partial results", () => {
     expect(telegram.sent[0]?.text).toContain("No qualified opportunities today.");
   });
 
-  it("never delivers an item whose eligibility is not actionable", async () => {
+  it("delivers an unconfirmed item with a Needs confirmation label, never as eligible", async () => {
     const item = makeItem({ title: "Needs checking" });
     const { telegram, run } = setup({
       content: {
@@ -322,8 +322,9 @@ describe("empty and partial results", () => {
 
     await run();
 
-    expect(telegram.sent[0]?.text).toContain("No qualified opportunities today.");
-    expect(telegram.sent[0]?.text).not.toContain("Needs checking");
+    expect(telegram.sent[0]?.text).toContain("Needs checking");
+    expect(telegram.sent[0]?.text).toContain("Eligibility: Needs confirmation");
+    expect(telegram.sent[0]?.text).not.toContain("Eligibility: Directly eligible");
   });
 });
 

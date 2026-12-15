@@ -10,11 +10,33 @@ import type { ParseOutcome, ParseOptions, RawSourceItem } from "./types";
  */
 
 const MAX_ITEMS = 120;
-const ARRAY_KEYS = ["items", "results", "data", "jobs", "posts", "entries", "opportunities"] as const;
+const ARRAY_KEYS = ["items", "results", "data", "jobs", "posts", "entries", "opportunities", "result"] as const;
+const NESTED_ARRAY_KEYS = ["projects", "items", "results", "jobs", "data", "entries"] as const;
 
-const URL_KEYS = ["url", "link", "permalink", "external_url", "apply_url"] as const;
-const TITLE_KEYS = ["title", "name", "position", "headline"] as const;
-const SUMMARY_KEYS = ["summary", "description", "content_text", "content_html", "content", "snippet"] as const;
+const URL_KEYS = [
+  "url",
+  "link",
+  "permalink",
+  "external_url",
+  "apply_url",
+  "application_link",
+  "applicationLink",
+  "uri",
+  "seo_url",
+] as const;
+const TITLE_KEYS = ["title", "name", "position", "headline", "jobTitle"] as const;
+const SUMMARY_KEYS = [
+  "summary",
+  "description",
+  "content_text",
+  "content_html",
+  "content",
+  "snippet",
+  "excerpt",
+  "preview_description",
+  "jobExcerpt",
+  "jobDescription",
+] as const;
 const DATE_KEYS = [
   "date_published",
   "published_at",
@@ -22,8 +44,20 @@ const DATE_KEYS = [
   "date",
   "created_at",
   "updated",
+  "pubDate",
+  "submitdate",
+  "time_submitted",
 ] as const;
-const ID_KEYS = ["id", "guid", "external_id", "slug"] as const;
+const ID_KEYS = ["id", "guid", "external_id", "slug", "uuid"] as const;
+const LOCATION_KEYS = [
+  "candidate_required_location",
+  "locationRestrictions",
+  "location",
+  "jobGeo",
+  "job_region",
+  "region",
+  "country",
+] as const;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -41,9 +75,23 @@ function firstString(record: JsonRecord, keys: readonly string[]): string | null
 }
 
 function firstDate(record: JsonRecord, keys: readonly string[], warnings: string[]): string | null {
-  const raw = firstString(record, keys);
-  if (!raw) return null;
-  const timestamp = Date.parse(raw);
+  let raw: string | number | null = null;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      raw = value.trim();
+      break;
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+      raw = value;
+      break;
+    }
+  }
+  if (raw === null) return null;
+
+  // Some APIs publish Unix seconds, others milliseconds.
+  const timestamp =
+    typeof raw === "number" ? (raw > 1_000_000_000_000 ? raw : raw * 1_000) : Date.parse(raw);
   if (Number.isNaN(timestamp)) {
     warnings.push("item_date_unparseable");
     return null;
@@ -56,6 +104,23 @@ function firstDate(record: JsonRecord, keys: readonly string[], warnings: string
   return new Date(timestamp).toISOString();
 }
 
+function firstLocation(record: JsonRecord): string | null {
+  for (const key of LOCATION_KEYS) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return collapseWhitespace(value).slice(0, 200);
+    }
+    if (Array.isArray(value)) {
+      const parts = value
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((entry) => collapseWhitespace(entry))
+        .filter((entry) => entry.length > 0);
+      if (parts.length > 0) return parts.join(", ").slice(0, 200);
+    }
+  }
+  return null;
+}
+
 function findArray(root: unknown): unknown[] | null {
   if (Array.isArray(root)) return root;
   const record = asRecord(root);
@@ -64,6 +129,15 @@ function findArray(root: unknown): unknown[] | null {
   for (const key of ARRAY_KEYS) {
     const value = record[key];
     if (Array.isArray(value)) return value;
+  }
+
+  // Wrappers such as `{ result: { projects: [...] } }`.
+  const nested = asRecord(record.result);
+  if (nested) {
+    for (const key of NESTED_ARRAY_KEYS) {
+      const value = nested[key];
+      if (Array.isArray(value)) return value;
+    }
   }
   return null;
 }
@@ -121,6 +195,7 @@ export function parseJsonFeed(body: string, options: ParseOptions = {}): Result<
       summary: collapseWhitespace(stripTags(summarySource)),
       publishedAt: firstDate(record, DATE_KEYS, warnings),
       language,
+      location: firstLocation(record),
       tags: Array.isArray(tagsRaw)
         ? tagsRaw
             .filter((tag): tag is string => typeof tag === "string")

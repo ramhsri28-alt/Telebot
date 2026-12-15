@@ -12,6 +12,8 @@ export type RawSourceItem = {
   publishedAt: string | null;
   language: Language;
   tags: string[];
+  /** Location or region the source published, when it has one. */
+  location?: string | null;
 };
 
 export type ParseOutcome = {

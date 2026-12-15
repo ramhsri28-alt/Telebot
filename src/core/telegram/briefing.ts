@@ -207,7 +207,7 @@ function outcomeNote(input: BriefingInput): string | null {
 
   if (qualified === 0) return null;
 
-  return `Only ${qualified}${checked} met every requirement today, below the ${DAILY_TARGET_MIN}–6 daily target. Nothing was added to reach the target.`;
+  return `Only ${qualified}${checked} could be listed today, below the ${DAILY_TARGET_MIN}–6 daily target. Nothing was added to reach the target.`;
 }
 
 /**
@@ -224,7 +224,7 @@ export function buildBriefingBlocks(input: BriefingInput): RenderBlock[] {
     paragraph(
       count === 0
         ? "No qualified opportunities today."
-        : `${count} qualified ${count === 1 ? "opportunity" : "opportunities"} for you today.`,
+        : `${count} ${count === 1 ? "opportunity" : "opportunities"} for you today.`,
     ),
   ];
 
@@ -235,8 +235,8 @@ export function buildBriefingBlocks(input: BriefingInput): RenderBlock[] {
   if (count === 0) {
     blocks.push(
       paragraph(
-        "Nothing met the three hard gates (age, Nepal availability, payout) with evidence today. " +
-          "No item is listed when its evidence is missing, and nothing is invented or padded to fill the list.",
+        "Nothing passed the three hard checks (age, Nepal availability, payout) today. " +
+          "A listing with missing details is shown as Needs confirmation when one exists; a listing that clearly fails a check is left out. Nothing is invented or padded to fill the list.",
       ),
     );
     blocks.push(note("The next run checks the sources again."));
@@ -244,6 +244,17 @@ export function buildBriefingBlocks(input: BriefingInput): RenderBlock[] {
     input.entries.forEach((entry, index) => {
       blocks.push(input.module === "career" ? careerEntryBlock(entry, index) : entryBlock(entry, index));
     });
+
+    const unconfirmed = input.entries.filter(
+      (entry) => entry.membership.eligibility_status === "needs_confirmation",
+    ).length;
+    if (unconfirmed > 0) {
+      blocks.push(
+        note(
+          `${unconfirmed} ${unconfirmed === 1 ? "item is" : "items are"} marked Needs confirmation because the source did not state a payout route, country scope or age rule. Open the link to check before you apply.`,
+        ),
+      );
+    }
 
     const shortfall = outcomeNote(input);
     if (shortfall) blocks.push(note(shortfall));

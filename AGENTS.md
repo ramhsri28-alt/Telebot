@@ -101,8 +101,9 @@ always has a deterministic non-AI path. `src/core/telegram` is the only place th
 - **Ordering is never assumed.** A route must be correct when it runs first, last, twice, or alone.
   Delivery is gated on `runs` readiness plus a `deliveries` claim row, never on another job having run.
 - **Eligibility before scoring.** `src/core/eligibility` applies the owner's three hard gates (age,
-  country, payment) independently. Only `pass` on all three is actionable; `unknown` is not actionable.
-  Never propose a workaround for an age, country, KYC or payout restriction.
+  country, payment) independently. Only `pass` on all three is actionable. Earning and career may also
+  list an `unknown` item, but only with the visible `Needs confirmation` label and never as eligible.
+  A `fail` is always excluded. Never propose a workaround for an age, country, KYC or payout restriction.
 - Every AI **attempt** (including failures, timeouts, invalid output and the repair retry) is reserved in
   `ai_usage` and counted in `ai_budget` against the Nepal-day budget. The reservation is atomic (one SQL
   function, never a read-then-write); if it cannot be made, the provider is not called.

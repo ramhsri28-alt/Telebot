@@ -20,7 +20,7 @@ import { ACTIONABLE_ELIGIBILITY, type BriefingEntry } from "./briefing";
  */
 
 /** How many candidates are inspected to report an honest "N of M checked". */
-export const CANDIDATE_SCAN_LIMIT = 40;
+export const CANDIDATE_SCAN_LIMIT = 80;
 
 export type LoadedEntries = {
   entries: BriefingEntry[];
@@ -34,13 +34,15 @@ function isActionable(item: ModuleItem): boolean {
 }
 
 /**
- * Career listings may be shown with `needs_confirmation`: most real postings do
- * not state an age rule, and dropping all of them would make the module empty.
- * The renderer labels the status, so the owner is never told it is confirmed.
+ * Earning and career listings may be shown with `needs_confirmation`: most real
+ * postings do not state a payout route, a country scope or an age rule, and
+ * dropping all of them would make the module empty. The renderer labels the
+ * status, so the owner is never told it is confirmed.
  */
 function isVisible(item: ModuleItem, module: ModuleId): boolean {
   if (isActionable(item)) return true;
-  return module === "career" && item.membership.eligibility_status === "needs_confirmation";
+  if (module !== "earning" && module !== "career") return false;
+  return item.membership.eligibility_status === "needs_confirmation";
 }
 
 export async function loadBriefingEntries(
