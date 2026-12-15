@@ -138,7 +138,38 @@ const PROHIBITED_PATTERNS =
   /\b(mlm|multi[- ]level marketing|pyramid scheme|referral bonus|passive income|guaranteed (?:returns?|profit)|crypto yield|staking rewards|forex signals|investment plan|double your (?:money|investment)|ponzi)\b/i;
 
 const APPLICATION_FEE_PATTERNS =
-  /\b(application fee|registration fee|joining fee|training fee|security deposit|pay (?:a|an|the) fee|fee to apply|deposit required)\b/i;
+  /\b(?:application|registration|joining|training|processing|release|withdrawal|clearance|refundable|verification)\s+(?:fee|charge|deposit)\b|\b(?:security|advance|upfront|initial)\s+(?:fee|deposit|payment)\b|\bpay\s+(?:a|an|the|us|upfront|first)\b|\bfee\s+to\s+apply\b|\bdeposit\s+required\b|\bpay\s+upfront\b|\bupfront\s+payment\b|\badvance\s+payment\b/i;
+
+/** Adult content, alcohol, gambling and nightlife work is not for a 17-year-old owner. */
+const PROHIBITED_INDUSTRY_PATTERN =
+  /\b(?:adult\s+(?:content|entertainment|services?|industry|webcam|chat)|porn(?:ography)?|onlyfans|escort(?:ing)?|camgirl|cam\s+model|strip(?:per|club|pers?)|nsfw|nude(?:s)?|sexual\s+content|gambling|casino|sportsbook|betting|bookmaker|nightclub|night\s+club|bartender|bar\s+staff|alcohol(?:ic)?|liquor|brewery|winery|distillery|tobacco|vape|vaping|cannabis|marijuana|dispensary)\b/i;
+
+const DEGREE_REQUIRED_PATTERN =
+  /\b(?:bachelor(?:'s|s)?(?:\s+degree)?|master(?:'s|s)\s+degree|master\s+degree|ph\.?\s?d\.?|doctorate|mba|bsc|msc|b\.?tech|m\.?tech|b\.e\.|m\.e\.|university\s+degree|college\s+degree|degree\s+in\s+[a-z]{2,}|degree\s+required|requires?\s+a\s+degree|must\s+(?:hold|have|possess)\s+a\s+degree)\b/i;
+
+const EXPERIENCE_REQUIRED_PATTERN =
+  /\b(?:[5-9]|1\d|20)\s*\+?\s*(?:-|–|—|to)?\s*(?:\d+\s*)?years?(?:'|’)?\s+(?:of\s+)?(?:professional\s+|relevant\s+|work\s+|industry\s+|full[- ]time\s+)?experience\b|\b(?:at\s+least|minimum(?:\s+of)?|min\.?)\s+(?:[5-9]|1\d|20)\s*\+?\s*years?\b|\b(?:five|six|seven|eight|nine|ten)\s+years?(?:\s+of)?\s+(?:professional\s+|relevant\s+|work\s+)?experience\b/i;
+
+const CLEARANCE_PATTERN =
+  /\b(?:security\s+clearance|clearance\s+required|active\s+clearance|top[- ]secret|ts\/sci|secret\s+clearance|polygraph)\b/i;
+
+const WORK_AUTHORIZATION_PATTERN =
+  /\b(?:work\s+authori[sz]ation|authori[sz]ed\s+to\s+work|eligible\s+to\s+work|right\s+to\s+work)\b[^.\n]{0,25}\b(?:required|needed|only)\b|\bmust\s+(?:be|have|hold|possess)\s+(?:legal\s+)?(?:work\s+authori[sz]ation|authori[sz]ed\s+to\s+work|eligible\s+to\s+work|right\s+to\s+work)\b/i;
+
+const SCAM_PATTERNS: readonly RegExp[] = [
+  /\b(?:send|share|provide|give|enter|submit)\b[^.\n]{0,40}\b(?:bank\s+(?:account\s+)?details|account\s+details|card\s+details|credit\s+card\s+(?:number|details)?|debit\s+card|password|otp|one[- ]time\s+(?:code|password)|pin\s+code|ssn|social\s+security)\b/i,
+  /\b(?:offer|give|send|share)\s+(?:us\s+)?(?:your\s+)?(?:bank|card|login)\s+(?:details|credentials|password)\b/i,
+  /\b(?:contact|apply|reach(?:\s+us)?|message(?:\s+us)?|dm|join|text)\b[^.\n]{0,40}\b(?:only\s+)?(?:on|via|through)\s+(?:telegram|whatsapp)\b/i,
+  /\b(?:telegram|whatsapp)\s+only\b/i,
+  /\b(?:pay|send|deposit|transfer)\b[^.\n]{0,30}\b(?:in\s+)?(?:crypto(?:currency)?|usdt|bitcoin|btc|ethereum|eth|usdc)\b/i,
+];
+
+const ONSITE_PATTERN =
+  /\b(?:on[- ]?site|in[- ]office|office[- ]based|work\s+from\s+(?:the\s+)?office|onsite\s+only)\b/i;
+const REMOTE_SIGNAL_PATTERN = /\b(?:remote|work\s+from\s+home|worldwide|anywhere|distributed\s+team)\b/i;
+
+/** Listings older than this many days are dropped as stale. */
+export const MAX_LISTING_AGE_DAYS = 14;
 
 const UNCOMPENSATED_PATTERNS =
   /\b(unpaid|no pay|without pay|not paid|volunteer(?:ing)? only|for free|equity only|revenue share only|commission only|internship unpaid)\b/i;
@@ -196,10 +227,45 @@ const RESTRICTED_COUNTRIES: readonly { scope: string; aliases: readonly string[]
   { scope: "UK only", aliases: ["uk", "u\\.k\\.", "united kingdom", "britain"] },
   { scope: "Canada only", aliases: ["canada", "canadian"] },
   { scope: "Australia only", aliases: ["australia", "australian"] },
+  { scope: "New Zealand only", aliases: ["new zealand"] },
   { scope: "India only", aliases: ["india", "indian"] },
+  { scope: "Singapore only", aliases: ["singapore"] },
+  { scope: "Japan only", aliases: ["japan", "japanese"] },
+  { scope: "South Korea only", aliases: ["south korea", "korea"] },
+  { scope: "China only", aliases: ["china", "chinese"] },
+  { scope: "UAE only", aliases: ["uae", "u\\.a\\.e\\.", "united arab emirates"] },
+  { scope: "Saudi Arabia only", aliases: ["saudi arabia", "saudi"] },
+  { scope: "Qatar only", aliases: ["qatar"] },
   { scope: "Germany only", aliases: ["germany", "german"] },
+  { scope: "France only", aliases: ["france", "french"] },
+  { scope: "Spain only", aliases: ["spain", "spanish"] },
+  { scope: "Italy only", aliases: ["italy", "italian"] },
+  { scope: "Netherlands only", aliases: ["netherlands", "dutch"] },
+  { scope: "Ireland only", aliases: ["ireland", "irish"] },
+  { scope: "Sweden only", aliases: ["sweden", "swedish"] },
+  { scope: "Norway only", aliases: ["norway", "norwegian"] },
+  { scope: "Denmark only", aliases: ["denmark", "danish"] },
+  { scope: "Finland only", aliases: ["finland", "finnish"] },
+  { scope: "Switzerland only", aliases: ["switzerland", "swiss"] },
+  { scope: "Poland only", aliases: ["poland", "polish"] },
+  { scope: "Portugal only", aliases: ["portugal", "portuguese"] },
+  { scope: "Romania only", aliases: ["romania", "romanian"] },
+  { scope: "Ukraine only", aliases: ["ukraine", "ukrainian"] },
+  { scope: "Turkey only", aliases: ["turkey", "türkiye", "turkish"] },
+  { scope: "Israel only", aliases: ["israel", "israeli"] },
+  { scope: "Mexico only", aliases: ["mexico", "mexican"] },
+  { scope: "Argentina only", aliases: ["argentina", "argentinian"] },
+  { scope: "Colombia only", aliases: ["colombia", "colombian"] },
+  { scope: "Chile only", aliases: ["chile", "chilean"] },
+  { scope: "Indonesia only", aliases: ["indonesia", "indonesian"] },
+  { scope: "Malaysia only", aliases: ["malaysia", "malaysian"] },
+  { scope: "Thailand only", aliases: ["thailand", "thai"] },
+  { scope: "Vietnam only", aliases: ["vietnam", "vietnamese"] },
+  { scope: "Bangladesh only", aliases: ["bangladesh", "bangladeshi"] },
+  { scope: "Sri Lanka only", aliases: ["sri lanka", "sri lankan"] },
   { scope: "Philippines only", aliases: ["philippines", "filipino"] },
   { scope: "Pakistan only", aliases: ["pakistan", "pakistani"] },
+  { scope: "Egypt only", aliases: ["egypt", "egyptian"] },
   { scope: "Nigeria only", aliases: ["nigeria", "nigerian"] },
   { scope: "Kenya only", aliases: ["kenya", "kenyan"] },
   { scope: "Brazil only", aliases: ["brazil", "brazilian"] },
@@ -220,7 +286,10 @@ function restrictionPatterns(alias: string): RegExp[] {
       `\\b(?:must|need to|required to|have to)\\b[^.\\n]{0,30}\\b(?:reside|live|be based|be located|be a resident|work)\\b[^.\\n]{0,20}\\b(?:in|from|within)\\s+(?:the\\s+)?(?:${alias})\\b`,
       "i",
     ),
-    new RegExp(`\\bauthori[sz]ed to work in (?:the\\s+)?(?:${alias})\\b`, "i"),
+    new RegExp(`\\b(?:eligible|authori[sz]ed|right)\\s+to\\s+work\\s+in\\s+(?:the\\s+)?(?:${alias})\\b`, "i"),
+    new RegExp(`\\bwork\\s+authori[sz]ation\\s+(?:in|for)\\s+(?:the\\s+)?(?:${alias})\\b`, "i"),
+    new RegExp(`\\b(?:must\\s+be\\s+(?:a\\s+)?|only\\s+)(?:citizens?|residents?|nationals?)\\s+of\\s+(?:the\\s+)?(?:${alias})\\b`, "i"),
+    new RegExp(`\\b(?:citizens?|residents?|nationals?)\\s+of\\s+(?:the\\s+)?(?:${alias})\\s+only\\b`, "i"),
   ];
 }
 
@@ -390,15 +459,33 @@ export type RejectionInput = {
   pay: Compensation;
   deadline: string | null;
   todayKey: string;
+  publishedAt?: string | null;
 };
+
+function isStale(publishedAt: string, todayKey: string): boolean {
+  const published = Date.parse(publishedAt);
+  const today = Date.parse(`${todayKey}T00:00:00.000Z`);
+  if (!Number.isFinite(published) || !Number.isFinite(today)) return false;
+  return today - published > MAX_LISTING_AGE_DAYS * 86_400_000;
+}
 
 /** Local rejection codes. Never a remote string. */
 export function rejectionOf(input: RejectionInput): string | null {
   if (PROHIBITED_PATTERNS.test(input.text)) return "prohibited_scheme";
+  if (PROHIBITED_INDUSTRY_PATTERN.test(input.text)) return "prohibited_industry";
   if (APPLICATION_FEE_PATTERNS.test(input.text)) return "application_fee_required";
+  if (SCAM_PATTERNS.some((pattern) => pattern.test(input.text))) return "scam_request";
   if (input.title && SENIORITY_PATTERN.test(input.title)) return "seniority_mismatch";
-  if (input.pay.min === null && UNCOMPENSATED_PATTERNS.test(input.text)) return "uncompensated";
+  if (DEGREE_REQUIRED_PATTERN.test(input.text)) return "degree_required";
+  if (EXPERIENCE_REQUIRED_PATTERN.test(input.text)) return "experience_required";
+  if (CLEARANCE_PATTERN.test(input.text)) return "clearance_required";
+  if (WORK_AUTHORIZATION_PATTERN.test(input.text)) return "work_authorization_required";
+  if (ONSITE_PATTERN.test(input.text) && !REMOTE_SIGNAL_PATTERN.test(input.text)) return "onsite_only";
+  if (input.pay.min === null && input.pay.max === null && UNCOMPENSATED_PATTERNS.test(input.text)) {
+    return "uncompensated";
+  }
   if (input.deadline !== null && input.deadline < input.todayKey) return "expired_deadline";
+  if (input.publishedAt && isStale(input.publishedAt, input.todayKey)) return "stale_listing";
   return null;
 }
 
@@ -574,7 +661,16 @@ export function enrichCollected(input: EnrichInput): Result<EnrichOutcome> {
     const text = collapseWhitespace(
       [raw.title, raw.summary, raw.tags.join(" "), raw.location ?? ""].join(". "),
     );
-    const pay = parseCompensation(text);
+    const parsedPay = parseCompensation(text);
+    const pay: Compensation =
+      raw.payHint && (raw.payHint.min !== null || raw.payHint.max !== null)
+        ? {
+            min: raw.payHint.min,
+            max: raw.payHint.max,
+            currency: raw.payHint.currency ?? parsedPay.currency,
+            period: raw.payHint.period ?? parsedPay.period,
+          }
+        : parsedPay;
     const deadline = parseDeadline(text);
     const priorityClass = classifyPriority(text);
     const facts = eligibilityFactsFor({
@@ -586,9 +682,16 @@ export function enrichCollected(input: EnrichInput): Result<EnrichOutcome> {
     });
     const verdicts = evaluateEligibility(facts, input.owner);
     const eligibility = eligibilityStatus(verdicts, { facts, owner: input.owner });
-    const rejection = rejectionOf({ text, title: raw.title, pay, deadline, todayKey });
+    const rejection = rejectionOf({
+      text,
+      title: raw.title,
+      pay,
+      deadline,
+      todayKey,
+      publishedAt: raw.publishedAt,
+    });
     const status = rejection
-      ? rejection === "expired_deadline"
+      ? rejection === "expired_deadline" || rejection === "stale_listing"
         ? "expired"
         : "rejected"
       : "active";
@@ -635,7 +738,7 @@ export function enrichCollected(input: EnrichInput): Result<EnrichOutcome> {
       scoreInput,
     });
 
-    if (rejection === "expired_deadline") counts.expired += 1;
+    if (rejection === "expired_deadline" || rejection === "stale_listing") counts.expired += 1;
     else if (rejection) counts.rejected += 1;
     if (eligibility === "needs_confirmation") counts.needsConfirmation += 1;
     if (eligibility === "manual_review") counts.manualReview += 1;

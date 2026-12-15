@@ -67,6 +67,19 @@ describe("source lists", () => {
     expect(find("news", "venturebeat-ai")?.isEnabled).toBe(true);
   });
 
+  it("keeps the added earning sources enabled and on https", () => {
+    for (const key of [
+      "freelancer-hourly-projects",
+      "freelancer-contests",
+      "workingnomads-jobs",
+      "weworkremotely-design",
+    ]) {
+      const source = find("earning", key);
+      expect(source?.isEnabled).toBe(true);
+      expect(source?.url.startsWith("https://")).toBe(true);
+    }
+  });
+
   it("replaces the unreadable Nepali feed with one that answers", () => {
     const setopati = find("news", "setopati");
     expect(setopati).toBeDefined();

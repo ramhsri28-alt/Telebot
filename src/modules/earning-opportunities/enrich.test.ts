@@ -166,6 +166,52 @@ describe("rejectionOf", () => {
       }),
     ).toBeNull();
   });
+
+  it("rejects adult industries, degrees, 5+ years, clearance, work authorization and on-site roles", () => {
+    expect(rejectionOf({ ...base, text: "Online casino support agent, paid hourly" })).toBe(
+      "prohibited_industry",
+    );
+    expect(rejectionOf({ ...base, text: "Adult content moderator, paid hourly" })).toBe(
+      "prohibited_industry",
+    );
+    expect(rejectionOf({ ...base, text: "Bachelor's degree required. Pays $30/hour." })).toBe(
+      "degree_required",
+    );
+    expect(
+      rejectionOf({ ...base, text: "Requires 5+ years of professional experience. Pays $30/hour." }),
+    ).toBe("experience_required");
+    expect(
+      rejectionOf({ ...base, text: "Active security clearance required. Pays $30/hour." }),
+    ).toBe("clearance_required");
+    expect(
+      rejectionOf({ ...base, text: "Must have work authorization required. Pays $30/hour." }),
+    ).toBe("work_authorization_required");
+    expect(rejectionOf({ ...base, text: "On-site office job in Kathmandu. Pays $30/hour." })).toBe(
+      "onsite_only",
+    );
+    expect(
+      rejectionOf({ ...base, text: "Remote or on-site role. Pays $30/hour." }),
+    ).toBeNull();
+  });
+
+  it("rejects scam requests, fees, messaging-only contact and stale listings", () => {
+    expect(
+      rejectionOf({ ...base, text: "Share your bank details to start. Pays $30/hour." }),
+    ).toBe("scam_request");
+    expect(
+      rejectionOf({ ...base, text: "Contact us on Telegram only. Pays $30/hour." }),
+    ).toBe("scam_request");
+    expect(
+      rejectionOf({ ...base, text: "Processing fee required to release payment. Pays $30/hour." }),
+    ).toBe("application_fee_required");
+    expect(rejectionOf({ ...base, text: "Pay in bitcoin to get started. Pays $30/hour." })).toBe(
+      "scam_request",
+    );
+    expect(rejectionOf({ ...base, publishedAt: "2026-11-15T00:00:00.000Z" })).toBe("stale_listing");
+    expect(
+      rejectionOf({ ...base, publishedAt: "2026-11-25T00:00:00.000Z" }),
+    ).toBeNull();
+  });
 });
 
 describe("eligibilityFactsFor", () => {
@@ -434,6 +480,71 @@ describe("enrichCollected", () => {
       expect(result.data.items[0]?.eligibilityStatus).toBe("ineligible");
       expect(result.data.items[0]?.verdicts.find((verdict) => verdict.gate === "age")?.verdict).toBe("fail");
       expect(result.data.counts.qualified).toBe(0);
+    }
+  });
+
+  it("uses the structured pay from the source before text parsing", () => {
+    const result = enrichCollected({
+      items: [
+        raw({
+          summary: "Small design task. Remote worldwide. Bank transfer.",
+          payHint: { min: 250, max: 750, currency: "USD", period: "project" },
+        }),
+      ],
+      owner: OWNER,
+      now: TEST_NOW,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.items[0]?.pay).toEqual({
+      min: 250,
+      max: 750,
+      currency: "USD",
+      period: "project",
+    });
+  });
+
+  it("drops a stale listing and keeps a fresh one", () => {
+    const stale = raw({
+      publishedAt: "2026-11-15T00:00:00.000Z",
+      title: "Small React bug fix from last month",
+      summary: "Fix a bug. Remote worldwide. Pays Rs 5,000 per project by bank transfer.",
+    });
+    const fresh = raw({
+      publishedAt: "2026-12-04T00:00:00.000Z",
+      title: "Small React bug fix from this week",
+      summary: "Fix a bug. Remote worldwide. Pays Rs 5,000 per project by bank transfer.",
+    });
+
+    const result = enrichCollected({ items: [stale, fresh], owner: OWNER, now: TEST_NOW });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const staleItem = result.data.items.find((item) => item.title.includes("last month"));
+    expect(staleItem?.rejectionReason).toBe("stale_listing");
+    expect(staleItem?.status).toBe("expired");
+    expect(result.data.counts.expired).toBe(1);
+    expect(result.data.counts.qualified).toBe(1);
+  });
+
+  it("fails the country gate for more country-only and work-authorization wordings", () => {
+    for (const text of [
+      "Open to Singapore citizens only. Pays $20/hour by bank transfer.",
+      "Applicants must be authorized to work in Canada. Pays $20/hour by bank transfer.",
+      "Citizens of Japan only. Pays $20/hour by bank transfer.",
+    ]) {
+      const result = enrichCollected({
+        items: [raw({ summary: text })],
+        owner: OWNER,
+        now: TEST_NOW,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.data.items[0]?.eligibilityStatus).toBe("ineligible");
+      expect(
+        result.data.items[0]?.verdicts.find((verdict) => verdict.gate === "country")?.verdict,
+      ).toBe("fail");
     }
   });
 

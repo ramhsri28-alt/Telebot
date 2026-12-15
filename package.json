@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "sources:check": "node scripts/check-sources.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

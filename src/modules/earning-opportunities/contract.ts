@@ -91,6 +91,8 @@ export type RawEarningItem = {
   location?: string | null;
   /** True when `location` is an eligibility restriction rather than an office address. */
   locationIsRestriction?: boolean;
+  /** Pay stated by the source in a structured field (budget, prize), when present. */
+  payHint?: { min: number | null; max: number | null; currency: string | null; period: PayPeriod | null } | null;
   platformMinAge: number | null;
   platformRequiresAdult: boolean | null;
 };

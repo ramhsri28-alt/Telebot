@@ -159,6 +159,85 @@ describe("parseJsonFeed", () => {
     expect(result.data.warnings).toContain("item_skipped_missing_title");
   });
 
+  it("reads Freelancer budgets, contest prizes and comma-separated tags", () => {
+    const projects = JSON.stringify({
+      result: {
+        projects: [
+          {
+            title: "Build a small landing page",
+            seo_url: "web-design/Build-a-small-landing-page",
+            type: "fixed",
+            currency: { code: "USD" },
+            budget: { minimum: 250, maximum: 750 },
+            time_submitted: 1797353778,
+          },
+          {
+            title: "Hourly data entry help",
+            seo_url: "data-entry/Hourly-data-entry-help",
+            type: "hourly",
+            currency: { code: "USD" },
+            budget: { minimum: 3, maximum: 8 },
+          },
+        ],
+      },
+    });
+    const projectResult = parseJsonFeed(projects);
+    expect(projectResult.ok).toBe(true);
+    if (!projectResult.ok) return;
+    expect(projectResult.data.items[0]?.payHint).toEqual({
+      min: 250,
+      max: 750,
+      currency: "USD",
+      period: "project",
+    });
+    expect(projectResult.data.items[1]?.payHint).toEqual({
+      min: 3,
+      max: 8,
+      currency: "USD",
+      period: "hour",
+    });
+
+    const contests = JSON.stringify({
+      result: {
+        contests: [
+          {
+            title: "Logo design contest",
+            seo_url: "contest/Logo-design-contest-1.html",
+            prize: 500,
+            currency: { code: "USD" },
+            time_posted: 1797309970,
+          },
+        ],
+      },
+    });
+    const contestResult = parseJsonFeed(contests);
+    expect(contestResult.ok).toBe(true);
+    if (!contestResult.ok) return;
+    expect(contestResult.data.items[0]?.payHint).toEqual({
+      min: 500,
+      max: 500,
+      currency: "USD",
+      period: "project",
+    });
+    expect(contestResult.data.items[0]?.publishedAt).toBe("2026-12-15T04:46:10.000Z");
+
+    const nomads = JSON.stringify([
+      {
+        title: "Junior support agent",
+        url: "https://www.workingnomads.com/job/go/1/",
+        description: "Remote role.",
+        tags: "support, remote",
+        pub_date: "2026-12-15T04:40:35-05:00",
+        location: "Worldwide",
+      },
+    ]);
+    const nomadsResult = parseJsonFeed(nomads);
+    expect(nomadsResult.ok).toBe(true);
+    if (!nomadsResult.ok) return;
+    expect(nomadsResult.data.items[0]?.tags).toEqual(["support", "remote"]);
+    expect(nomadsResult.data.items[0]?.publishedAt).toBe("2026-12-15T09:40:35.000Z");
+  });
+
   it("fails on malformed JSON and unsupported shapes", () => {
     const invalid = parseJsonFeed("{not json");
     expect(invalid.ok).toBe(false);

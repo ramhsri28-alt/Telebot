@@ -87,6 +87,7 @@ function toRawItem(
     tags: string[];
     language: string;
     location?: string | null;
+    payHint?: RawEarningItem["payHint"];
   },
 ): RawEarningItem | null {
   const title = collapseWhitespace(raw.title);
@@ -129,6 +130,7 @@ function toRawItem(
     language: raw.language === "ne" || raw.language === "other" ? raw.language : "en",
     location: raw.location ?? null,
     locationIsRestriction: source.locationIsRestriction === true,
+    payHint: raw.payHint ?? null,
     platformMinAge: source.platformMinAge,
     platformRequiresAdult: source.platformRequiresAdult,
   };

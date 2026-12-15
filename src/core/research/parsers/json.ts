@@ -1,7 +1,7 @@
 import { collapseWhitespace, stripTags } from "@/shared/utils/text";
 import { err, fail, ok, type Result } from "@/shared/types/result";
 import type { Language } from "@/core/db/schema";
-import type { ParseOutcome, ParseOptions, RawSourceItem } from "./types";
+import type { ParseOutcome, ParseOptions, RawSourceItem, SourcePayHint } from "./types";
 
 /**
  * JSON parser covering JSON Feed 1.x and the common `{ items: [...] }` /
@@ -11,7 +11,7 @@ import type { ParseOutcome, ParseOptions, RawSourceItem } from "./types";
 
 const MAX_ITEMS = 120;
 const ARRAY_KEYS = ["items", "results", "data", "jobs", "posts", "entries", "opportunities", "result"] as const;
-const NESTED_ARRAY_KEYS = ["projects", "items", "results", "jobs", "data", "entries"] as const;
+const NESTED_ARRAY_KEYS = ["projects", "contests", "items", "results", "jobs", "data", "entries"] as const;
 
 const URL_KEYS = [
   "url",
@@ -45,8 +45,10 @@ const DATE_KEYS = [
   "created_at",
   "updated",
   "pubDate",
+  "pub_date",
   "submitdate",
   "time_submitted",
+  "time_posted",
 ] as const;
 const ID_KEYS = ["id", "guid", "external_id", "slug", "uuid"] as const;
 const LOCATION_KEYS = [
@@ -121,6 +123,57 @@ function firstLocation(record: JsonRecord): string | null {
   return null;
 }
 
+function positiveAmount(value: unknown): number | null {
+  const amount = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(amount) && amount > 0 && amount <= 10_000_000 ? amount : null;
+}
+
+function currencyCode(record: JsonRecord): string | null {
+  const value = record.currency;
+  if (typeof value === "string" && /^[A-Za-z]{3}$/.test(value)) return value.toUpperCase();
+  const code = asRecord(value)?.code;
+  if (typeof code === "string" && /^[A-Za-z]{3}$/.test(code)) return code.toUpperCase();
+  return null;
+}
+
+/** Reads a structured budget or prize without guessing a currency or period. */
+function firstPayHint(record: JsonRecord): SourcePayHint | null {
+  const currency = currencyCode(record);
+  const budget = asRecord(record.budget);
+  if (budget) {
+    const min = positiveAmount(budget.minimum);
+    const max = positiveAmount(budget.maximum);
+    if (min !== null || max !== null) {
+      const type = typeof record.type === "string" ? record.type.toLowerCase() : "";
+      const period = type === "hourly" ? "hour" : type === "fixed" ? "project" : null;
+      return {
+        min,
+        max,
+        currency: currencyCode(budget) ?? currency,
+        period,
+      };
+    }
+  }
+
+  const prize = positiveAmount(record.prize);
+  if (prize !== null) {
+    return { min: prize, max: prize, currency, period: "project" };
+  }
+  return null;
+}
+
+function parseTags(value: unknown): string[] {
+  const raw = Array.isArray(value)
+    ? value.filter((tag): tag is string => typeof tag === "string")
+    : typeof value === "string"
+      ? value.split(",")
+      : [];
+  return raw
+    .map((tag) => collapseWhitespace(tag))
+    .filter((tag) => tag.length > 0 && tag.length <= 60)
+    .slice(0, 8);
+}
+
 function findArray(root: unknown): unknown[] | null {
   if (Array.isArray(root)) return root;
   const record = asRecord(root);
@@ -186,7 +239,6 @@ export function parseJsonFeed(body: string, options: ParseOptions = {}): Result<
     if (!url) warnings.push("item_without_url");
 
     const summarySource = firstString(record, SUMMARY_KEYS) ?? "";
-    const tagsRaw = record.tags;
 
     items.push({
       externalId: firstString(record, ID_KEYS),
@@ -196,13 +248,8 @@ export function parseJsonFeed(body: string, options: ParseOptions = {}): Result<
       publishedAt: firstDate(record, DATE_KEYS, warnings),
       language,
       location: firstLocation(record),
-      tags: Array.isArray(tagsRaw)
-        ? tagsRaw
-            .filter((tag): tag is string => typeof tag === "string")
-            .map((tag) => collapseWhitespace(tag))
-            .filter((tag) => tag.length > 0 && tag.length <= 60)
-            .slice(0, 8)
-        : [],
+      payHint: firstPayHint(record),
+      tags: parseTags(record.tags),
     });
   }
 
