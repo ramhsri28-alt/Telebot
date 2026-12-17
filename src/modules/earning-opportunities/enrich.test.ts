@@ -207,6 +207,12 @@ describe("rejectionOf", () => {
     expect(rejectionOf({ ...base, text: "Pay in bitcoin to get started. Pays $30/hour." })).toBe(
       "scam_request",
     );
+    expect(
+      rejectionOf({ ...base, text: "Share your seed phrase or recovery phrase to verify. Pays $30/hour." }),
+    ).toBe("scam_request");
+    expect(
+      rejectionOf({ ...base, text: "The training kit is required before you start. Pays $30/hour." }),
+    ).toBe("application_fee_required");
     expect(rejectionOf({ ...base, publishedAt: "2026-11-15T00:00:00.000Z" })).toBe("stale_listing");
     expect(
       rejectionOf({ ...base, publishedAt: "2026-11-25T00:00:00.000Z" }),

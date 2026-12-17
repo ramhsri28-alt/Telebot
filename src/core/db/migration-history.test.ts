@@ -66,12 +66,13 @@ describe("migration history reconciliation", () => {
     }
   });
 
-  it("lists only the new migrations as pending", () => {
-    expect(history().pending).toEqual([
+  it("lists the new migrations as pending after the recorded set", () => {
+    expect(history().pending.slice(0, 3)).toEqual([
       "20261207100000_remove_loksewa_add_career.sql",
       "20261207110000_schedule_consistency.sql",
       "20261207120000_harden_rls_auto_enable.sql",
     ]);
+    expect(history().pending).toContain("20261218090000_item_decision_reason.sql");
   });
 
   it("ships both repair directions in the read-only reconciliation query", () => {

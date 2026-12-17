@@ -92,6 +92,7 @@ export const itemModuleRowSchema = z.object({
   eligibility_verdicts: z.array(z.unknown()).default([]),
   manual_review_status: manualReviewStatusSchema.default("none"),
   manual_review_note: z.string().nullable().default(null),
+  rejection_reason: z.string().nullable().default(null),
   status: itemModuleStatusSchema.default("active"),
   first_seen_run: z.string().nullable().default(null),
   last_scored_at: nullableIso,

@@ -157,6 +157,7 @@ export async function persistEarning(input: PersistInput): Promise<Result<Persis
       priorityClass: item.priorityClass,
       eligibilityStatus: item.eligibilityStatus,
       eligibilityVerdicts: item.verdicts,
+      rejectionReason: item.rejectionReason,
       status: item.status,
       firstSeenRun: input.runKey,
       lastScoredAt: input.now.toISOString(),

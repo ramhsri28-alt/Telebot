@@ -138,7 +138,7 @@ const PROHIBITED_PATTERNS =
   /\b(mlm|multi[- ]level marketing|pyramid scheme|referral bonus|passive income|guaranteed (?:returns?|profit)|crypto yield|staking rewards|forex signals|investment plan|double your (?:money|investment)|ponzi)\b/i;
 
 const APPLICATION_FEE_PATTERNS =
-  /\b(?:application|registration|joining|training|processing|release|withdrawal|clearance|refundable|verification)\s+(?:fee|charge|deposit)\b|\b(?:security|advance|upfront|initial)\s+(?:fee|deposit|payment)\b|\bpay\s+(?:a|an|the|us|upfront|first)\b|\bfee\s+to\s+apply\b|\bdeposit\s+required\b|\bpay\s+upfront\b|\bupfront\s+payment\b|\badvance\s+payment\b/i;
+  /\b(?:application|registration|joining|membership|training|processing|release|withdrawal|clearance|refundable|verification|equipment|software|activation|onboarding|background[- ]check)\s+(?:fee|charge|cost|deposit|kit|payment)\b|\b(?:security|advance|upfront|initial)\s+(?:fee|deposit|payment)\b|\bpay\s+(?:a|an|the|us|upfront|first)\b|\bpay\s+(?:a\s+)?(?:fee|deposit|charge)\s+(?:to|before|for)\b|\bfee\s+to\s+apply\b|\bdeposit\s+required\b|\bpay\s+upfront\b|\bupfront\s+payment\b|\badvance\s+payment\b|\btraining\s+kit\s+(?:is\s+)?(?:required|needed|must\s+be\s+bought)\b/i;
 
 /** Adult content, alcohol, gambling and nightlife work is not for a 17-year-old owner. */
 const PROHIBITED_INDUSTRY_PATTERN =
@@ -157,11 +157,11 @@ const WORK_AUTHORIZATION_PATTERN =
   /\b(?:work\s+authori[sz]ation|authori[sz]ed\s+to\s+work|eligible\s+to\s+work|right\s+to\s+work)\b[^.\n]{0,25}\b(?:required|needed|only)\b|\bmust\s+(?:be|have|hold|possess)\s+(?:legal\s+)?(?:work\s+authori[sz]ation|authori[sz]ed\s+to\s+work|eligible\s+to\s+work|right\s+to\s+work)\b/i;
 
 const SCAM_PATTERNS: readonly RegExp[] = [
-  /\b(?:send|share|provide|give|enter|submit)\b[^.\n]{0,40}\b(?:bank\s+(?:account\s+)?details|account\s+details|card\s+details|credit\s+card\s+(?:number|details)?|debit\s+card|password|otp|one[- ]time\s+(?:code|password)|pin\s+code|ssn|social\s+security)\b/i,
-  /\b(?:offer|give|send|share)\s+(?:us\s+)?(?:your\s+)?(?:bank|card|login)\s+(?:details|credentials|password)\b/i,
+  /\b(?:send|share|provide|give|enter|submit|confirm)\b[^.\n]{0,40}\b(?:bank\s+(?:account\s+)?(?:details|number)|account\s+details|routing\s+number|card\s+details|credit\s+card\s+(?:number|details)?|debit\s+card|password|otp|one[- ]time\s+(?:code|password)|pin\s+code|ssn|social\s+security|seed\s+phrase|recovery\s+phrase|private\s+key|passport\s+copy|aadhaar\s+number|pan\s+number)\b/i,
+  /\b(?:offer|give|send|share)\s+(?:us\s+)?(?:your\s+)?(?:bank|card|login|wallet)\s+(?:details|credentials|password|seed\s+phrase|recovery\s+phrase)\b/i,
   /\b(?:contact|apply|reach(?:\s+us)?|message(?:\s+us)?|dm|join|text)\b[^.\n]{0,40}\b(?:only\s+)?(?:on|via|through)\s+(?:telegram|whatsapp)\b/i,
   /\b(?:telegram|whatsapp)\s+only\b/i,
-  /\b(?:pay|send|deposit|transfer)\b[^.\n]{0,30}\b(?:in\s+)?(?:crypto(?:currency)?|usdt|bitcoin|btc|ethereum|eth|usdc)\b/i,
+  /\b(?:pay|send|deposit|transfer|invest)\b[^.\n]{0,30}\b(?:in\s+)?(?:crypto(?:currency)?|usdt|bitcoin|btc|ethereum|eth|usdc)\b/i,
 ];
 
 const ONSITE_PATTERN =

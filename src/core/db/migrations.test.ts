@@ -621,6 +621,33 @@ describe("migrations", () => {
     expect(grant.rows[0]?.allowed).toBe(true);
   });
 
+  it("stores a bounded rejection reason on a module membership", async () => {
+    const itemId = await insertItem("9".repeat(64), "Listing with a decision reason");
+    await db.query(
+      `insert into public.item_modules (item_id, module, status, rejection_reason)
+       values ($1, 'news', 'rejected', 'scam_request')`,
+      [itemId],
+    );
+    const stored = await db.query<{ rejection_reason: string | null }>(
+      `select rejection_reason from public.item_modules where item_id = $1 and module = 'news'`,
+      [itemId],
+    );
+    expect(stored.rows[0]?.rejection_reason).toBe("scam_request");
+
+    await expect(
+      db.query(
+        `update public.item_modules set rejection_reason = '' where item_id = $1 and module = 'news'`,
+        [itemId],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `update public.item_modules set rejection_reason = repeat('x', 121) where item_id = $1 and module = 'news'`,
+        [itemId],
+      ),
+    ).rejects.toThrow();
+  });
+
   it("prunes resolved operations only, keeping unresolved deliveries", async () => {
     await db.query(
       `insert into public.deliveries

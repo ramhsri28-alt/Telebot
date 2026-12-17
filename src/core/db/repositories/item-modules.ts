@@ -23,7 +23,7 @@ import { itemsRepo } from "./items";
  */
 
 const MEMBERSHIP_COLUMNS =
-  "id,item_id,module,score,score_breakdown,priority_class,eligibility_status,eligibility_verdicts,manual_review_status,manual_review_note,status,first_seen_run,last_scored_at,created_at,updated_at";
+  "id,item_id,module,score,score_breakdown,priority_class,eligibility_status,eligibility_verdicts,manual_review_status,manual_review_note,rejection_reason,status,first_seen_run,last_scored_at,created_at,updated_at";
 
 export type MembershipUpsert = {
   itemId: string;
@@ -35,6 +35,7 @@ export type MembershipUpsert = {
   eligibilityVerdicts?: readonly EligibilityVerdict[];
   manualReviewStatus?: ManualReviewStatus;
   manualReviewNote?: string | null;
+  rejectionReason?: string | null;
   status?: ItemModuleStatus;
   firstSeenRun?: string | null;
   lastScoredAt?: string | null;
@@ -60,6 +61,9 @@ function toRow(membership: MembershipUpsert): Record<string, unknown> {
   }
   if (membership.manualReviewNote !== undefined) {
     row.manual_review_note = membership.manualReviewNote;
+  }
+  if (membership.rejectionReason !== undefined) {
+    row.rejection_reason = membership.rejectionReason;
   }
   if (membership.status !== undefined) row.status = membership.status;
   if (membership.firstSeenRun !== undefined) row.first_seen_run = membership.firstSeenRun;

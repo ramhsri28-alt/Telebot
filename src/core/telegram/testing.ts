@@ -70,6 +70,7 @@ export function makeMembership(overrides: Partial<ItemModuleRow> = {}): ItemModu
     eligibility_verdicts: makeVerdicts(),
     manual_review_status: "none",
     manual_review_note: null,
+    rejection_reason: null,
     status: "active",
     first_seen_run: "2026-12-05",
     last_scored_at: "2026-12-05T01:30:00.000Z",
