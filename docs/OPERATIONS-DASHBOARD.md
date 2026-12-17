@@ -13,10 +13,11 @@ literal `implemented` for all three modules.
 |---|---|
 | Status reader (`src/core/operations`) | Implemented, unit-tested against the database port double |
 | Homepage badges, `/api/health` | Implemented, read `runs` / `deliveries` on each request |
-| `/dashboard` status panels, `/api/dashboard/status` | Implemented, behind the existing session guard |
+| `/dashboard`, `/dashboard/sources`, `/dashboard/feedback` | Implemented, behind the existing session guard |
 | Career + earning eligibility recomputation on save | Implemented, unit-tested |
-| Source repairs (disabled feeds, one replacement) | Implemented, verified once from the development network on 2026-12-08 |
-| Live collection / delivery | **Not verified in production.** The hosted tables hold no `runs`, `deliveries` or `sources` rows, so every module reports `never run` until a cron route executes |
+| Source repairs (disabled feeds, one replacement) | Implemented; blocked sources disabled again in hosted data on 2026-12-17 |
+| Source management and feedback migrations | Applied to the hosted project on 2026-12-17 |
+| Live collection / delivery | Hosted rows exist and scheduled runs delivered; post-upgrade collection, second-slot and feedback-button checks remain to be verified from production with runtime secrets |
 
 The dashboard is deliberately allowed to look empty. An empty table is reported as
 "never run" / "never delivered" / "not checked yet"; it is never rendered as success.
@@ -134,14 +135,31 @@ of a default `curl` User-Agent, not a Guardian block.
   (`oc_session`); both are `no-store`. Without `DASHBOARD_PASSWORD` and
   `DASHBOARD_SESSION_SECRET` they refuse to render rather than open up.
 
+## Observed hosted state (2026-12-17)
+
+- Migration history has 24 rows; the source-management, item-feedback and
+  Remotive-career migrations are recorded.
+- `sources`: 44 rows total, 37 enabled, 7 disabled. The rows disabled by migration
+  are Remotive earning, Arbeitnow, Kantipur, The Himalayan Times, NGO Jobs Nepal,
+  PSC Vacancies and Remotive career (disabled by `20261218094000`).
+- Latest scheduled runs before the upgrade were all `partial`: earning 12 of 13
+  sources ok (1 failed), news 18 of 21 ok (3 failed), career 4 of 5 ok (1 failed).
+  The news digest sent 455 items in 56 messages, showing the old uncapped layout.
+- Enabled sources observed failing: ReliefWeb (`feed_not_recognised`), Scholarship
+  Positions (`robots_unavailable`), Nikkei Asia (`robots_unavailable`) and
+  VentureBeat (HTTP 429). Failures are recorded and do not fail the whole run.
+- Deliveries for 2026-12-17 recorded `sent` rows with confirmed message ids for
+  earning, career and news; one older earning delivery is `failed`.
+- No Supabase, Telegram or cron secrets are available in the development terminal,
+  so the remaining checks below were not run from here.
+
 ## Still requires production verification
 
-1. Trigger each cron route once (with `CRON_SECRET`) and watch the dashboard move
-   from `never run` to `successful`/`partially successful`.
-2. Confirm the real per-source outcomes from Vercel's egress — particularly
-   ReliefWeb, Devpost, Scholarship Positions and VentureBeat, which failed from the
-   development VM.
-3. Confirm a Telegram delivery produces a `sent` row with message ids, and that a
-   failed attempt produces a `failed` row.
+1. Trigger each cron route once (with `CRON_SECRET`) against the new deployment and
+   watch the dashboard move from the previous run state to the new source set.
+2. Confirm a post-upgrade Telegram delivery produces a `sent` row with message ids,
+   includes feedback buttons, and that the second daily slot sends no repeated items.
+3. Confirm dashboard source controls and feedback work after login, including a
+   source test and repeated feedback presses.
 4. Register the Telegram webhook (`TELEGRAM_WEBHOOK_SECRET`), which has never been
-   done, before treating bot commands as working.
+   done, before treating bot commands and feedback buttons as working in Telegram.
