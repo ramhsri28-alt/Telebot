@@ -1,13 +1,14 @@
 # `supabase` — database migrations
 
-Status: **19 ordered migrations written**. Sixteen are already present in the shared hosted Supabase
-project (applied through the SQL Editor, so their recorded versions are apply timestamps — see
-“Hosted migration history” below); three are pending:
+Status: **19 ordered migrations written and verified on the shared hosted Supabase project on
+2026-12-17.** All 19 local versions are recorded in `supabase_migrations.schema_migrations`, including
 `20261207100000_remove_loksewa_add_career.sql`, `20261207110000_schedule_consistency.sql` and
-`20261207120000_harden_rls_auto_enable.sql`. The full set is executed twice against an in-process
-Postgres (PGlite) by `src/core/db/migrations.test.ts`, including the grant checks, the settings/slot
-constraints, the news tables, the schedule reconciliation and the `rls_auto_enable` revocation.
-Nothing here has been pushed to the hosted project — verify its status before applying anything.
+`20261207120000_harden_rls_auto_enable.sql`. The history reconciliation described below was already
+completed, so no repair command remains to run. The hosted schema has all 16 public tables, including
+`news_details`, `ai_budget`, and the career columns. The full set is executed twice against an
+in-process Postgres (PGlite) by `src/core/db/migrations.test.ts`, including the grant checks, the
+settings/slot constraints, the news tables, the schedule reconciliation and the
+`rls_auto_enable` revocation. New migrations are still reviewed and applied once, in order.
 
 This repository uses **one shared Supabase project** for `main` and every feature branch. Do not create
 another Supabase project for testing or for an individual branch.
