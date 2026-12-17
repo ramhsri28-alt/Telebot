@@ -76,6 +76,13 @@ export {
 
 export { itemsRepo, type ItemUpsert } from "./repositories/items";
 export {
+  itemHistoryRepo,
+  type ItemAliasInput,
+  type ItemAliasRow,
+  type ItemEventInput,
+  type ItemEventType,
+} from "./repositories/item-history";
+export {
   itemModulesRepo,
   type ListMembershipsInput,
   type MembershipUpsert,

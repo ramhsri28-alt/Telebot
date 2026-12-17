@@ -168,4 +168,60 @@ describe("persistEarning", () => {
 
     expect(fake.rows("items")[0]?.source_id).toBe("11111111-1111-4111-8111-111111111111");
   });
+
+  it("records a repost under a new URL as an alias and keeps one item", async () => {
+    const fake = createFakeQueryClient({});
+    const first = prepared([raw({ title: "Fix a small React form bug today" })]);
+    await persistEarning({ db: fake.client, items: first, runKey: RUN_KEY, now: TEST_NOW });
+
+    const repost = prepared([
+      raw({
+        url: "https://example.com/jobs/reposted-copy",
+        title: "Fix a small React form bug today (reposted)",
+        publishedAt: "2026-12-04T06:00:00.000Z",
+      }),
+    ]);
+    const second = await persistEarning({
+      db: fake.client,
+      items: repost,
+      runKey: "2026-12-06",
+      now: new Date("2026-12-06T02:00:00.000Z"),
+    });
+
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.data).toMatchObject({ created: 0, skipped: 1 });
+    expect(fake.rows("items")).toHaveLength(1);
+    expect(fake.rows("item_modules")).toHaveLength(1);
+    expect(fake.rows("item_aliases")).toHaveLength(2);
+    expect(fake.rows("item_events").map((event) => event.event_type)).toContain("duplicate_seen");
+  });
+
+  it("matches a different URL by the source external ID", async () => {
+    const fake = createFakeQueryClient({});
+    const sourceIds = new Map([["test-source", "11111111-1111-4111-8111-111111111111"]]);
+    const first = prepared([raw({ externalId: "EXT-42", title: "Build a small Webflow site" })]);
+    await persistEarning({ db: fake.client, items: first, runKey: RUN_KEY, now: TEST_NOW, sourceIdByKey: sourceIds });
+
+    const changed = prepared([
+      raw({
+        url: "https://example.com/jobs/new-link",
+        externalId: "EXT-42",
+        title: "A completely different title for the same listing",
+      }),
+    ]);
+    const outcome = await persistEarning({
+      db: fake.client,
+      items: changed,
+      runKey: "2026-12-06",
+      now: new Date("2026-12-06T02:00:00.000Z"),
+      sourceIdByKey: sourceIds,
+    });
+
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.data.created).toBe(0);
+    expect(fake.rows("items")).toHaveLength(1);
+    expect(fake.rows("item_aliases")).toHaveLength(2);
+  });
 });

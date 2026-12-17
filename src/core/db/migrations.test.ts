@@ -74,7 +74,7 @@ describe("migrations", () => {
         order by c.relname`,
     );
 
-    expect(rows.length).toBe(16);
+    expect(rows.length).toBe(18);
     expect(rows.filter((row) => !row.rls)).toEqual([]);
 
     const policies = await db.query<{ count: number }>(
@@ -89,7 +89,7 @@ describe("migrations", () => {
          from information_schema.role_table_grants
         where grantee = 'service_role' and table_schema = 'public' and privilege_type = 'SELECT'`,
     );
-    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(16);
+    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(18);
 
     const rpc = await db.query<{ allowed: boolean }>(
       `select has_function_privilege('service_role',
@@ -646,6 +646,36 @@ describe("migrations", () => {
         [itemId],
       ),
     ).rejects.toThrow();
+  });
+
+  it("keeps item aliases global and history events idempotent", async () => {
+    const id = await insertItem("8".repeat(64), "Alias history item");
+    await db.query(
+      `insert into public.item_aliases (item_id, alias_url, alias_url_hash)
+       values ($1, 'https://example.com/repost', $2)`,
+      [id, "7".repeat(64)],
+    );
+    await expect(
+      db.query(
+        `insert into public.item_aliases (item_id, alias_url, alias_url_hash)
+         values ($1, 'https://example.com/repost-2', $2)`,
+        [id, "7".repeat(64)],
+      ),
+    ).rejects.toThrow();
+
+    const event = `insert into public.item_events (item_id, module, event_type, run_key, event_key, details)
+      values ($1, 'earning', 'seen', '2026-12-18', 'event-a', '{"status":"active"}'::jsonb)`;
+    await db.query(event, [id]);
+    await expect(db.query(event, [id])).rejects.toThrow();
+
+    const aliasGrants = await db.query<{ allowed: boolean }>(
+      `select has_table_privilege('service_role', 'public.item_aliases', 'select') as allowed`,
+    );
+    expect(aliasGrants.rows[0]?.allowed).toBe(true);
+    const anon = await db.query<{ allowed: boolean }>(
+      `select has_table_privilege('anon', 'public.item_events', 'select') as allowed`,
+    );
+    expect(anon.rows[0]?.allowed).toBe(false);
   });
 
   it("prunes resolved operations only, keeping unresolved deliveries", async () => {

@@ -135,6 +135,7 @@ export type EnrichedEarning = {
   deadline: string | null;
   sourceKey: string;
   sourceName: string;
+  externalId: string | null;
   trust: number;
   priorityClass: PriorityClass;
   pay: Compensation;

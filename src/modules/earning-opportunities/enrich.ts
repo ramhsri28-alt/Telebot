@@ -721,6 +721,7 @@ export function enrichCollected(input: EnrichInput): Result<EnrichOutcome> {
       deadline,
       sourceKey: raw.sourceKey,
       sourceName: raw.sourceName,
+      externalId: raw.externalId,
       trust: raw.trust,
       priorityClass,
       pay,

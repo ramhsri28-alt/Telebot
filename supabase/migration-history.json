@@ -24,6 +24,7 @@
     "20261207100000_remove_loksewa_add_career.sql",
     "20261207110000_schedule_consistency.sql",
     "20261207120000_harden_rls_auto_enable.sql",
-    "20261218090000_item_decision_reason.sql"
+    "20261218090000_item_decision_reason.sql",
+    "20261218091000_item_identity_history.sql"
   ]
 }
