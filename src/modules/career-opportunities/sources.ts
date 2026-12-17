@@ -97,10 +97,13 @@ export const CAREER_SOURCES: readonly CareerSource[] = [
     language: "en",
     trust: 70,
     fetchOrder: 60,
-    isEnabled: true,
+    // Disabled 2026-12-17: remotive.com/robots.txt disallows /api/*; the hosted
+    // run recorded disallowed_by_robots_txt. The API is not used against the rules.
+    isEnabled: false,
     platformMinAge: null,
     platformRequiresAdult: null,
-    notes: "Documented public API filtered for internship listings.",
+    notes:
+      "Disabled 2026-12-17: remotive.com/robots.txt disallows /api/*, so the collector refuses the request. Re-enable only if the publisher allows API access.",
   },
   {
     key: "remoteok-internships",

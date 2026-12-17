@@ -94,7 +94,7 @@ export async function POST(request: Request) {
   }
   const record = body as Record<string, unknown>;
   const itemId = typeof record.itemId === "string" ? record.itemId : "";
-  const module = record.module;
+  const moduleId = record.module;
   const verdict = record.verdict;
   const note = typeof record.note === "string" ? record.note : null;
 
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
       { status: 400, headers: NO_STORE },
     );
   }
-  if (module !== "earning" && module !== "news" && module !== "career") {
+  if (moduleId !== "earning" && moduleId !== "news" && moduleId !== "career") {
     return NextResponse.json(
       { ok: false, error: "invalid_module" },
       { status: 400, headers: NO_STORE },
@@ -120,7 +120,7 @@ export async function POST(request: Request) {
   const recorded = await recordFeedback(ready.db, {
     chatId: ready.ownerChatId,
     itemId,
-    module: module as ModuleId,
+    module: moduleId as ModuleId,
     verdict: verdict as "useful" | "not_interested" | "wrong" | "expired",
     note,
   });
