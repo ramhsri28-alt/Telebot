@@ -1,4 +1,4 @@
-import { truncateHtml } from "./html";
+import { escapeHtml, truncateHtml } from "./html";
 import { renderBlock, type RenderBlock } from "./render";
 
 /**
@@ -21,7 +21,12 @@ export type SplitOptions = {
   limit?: number;
   /** Adds `(1/3)` to every part when the message needs more than one message. */
   annotateParts?: boolean;
+  /** Adds a short heading to the top of every part; used to label multi-part digests. */
+  partHeader?: (index: number, total: number) => string;
 };
+
+/** Room kept back for the repeated part header so it cannot push a part over the limit. */
+const PART_HEADER_RESERVE = 160;
 
 function splitOversizedBlock(rendered: string, limit: number): string[] {
   const lines = rendered.split("\n");
@@ -64,7 +69,13 @@ function splitOversizedBlock(rendered: string, limit: number): string[] {
  * changed and nothing is dropped: an opportunity is never silently trimmed away.
  */
 export function splitBlocks(blocks: readonly RenderBlock[], options: SplitOptions = {}): string[] {
-  const limit = Math.min(TELEGRAM_MAX_MESSAGE, Math.max(200, options.limit ?? SAFE_MESSAGE_LIMIT));
+  const requestedLimit = Math.min(
+    TELEGRAM_MAX_MESSAGE,
+    Math.max(200, options.limit ?? SAFE_MESSAGE_LIMIT),
+  );
+  const limit = options.partHeader
+    ? Math.max(200, requestedLimit - PART_HEADER_RESERVE)
+    : requestedLimit;
   const annotate = options.annotateParts ?? true;
 
   const parts: string[] = [];
@@ -98,8 +109,14 @@ export function splitBlocks(blocks: readonly RenderBlock[], options: SplitOption
 
   flush();
 
-  if (!annotate || parts.length <= 1) return parts;
+  if (parts.length <= 1) return parts;
 
   const total = parts.length;
-  return parts.map((part, index) => `${part}\n\n<i>(${index + 1}/${total})</i>`);
+  return parts.map((part, index) => {
+    const header = options.partHeader
+      ? `<i>${escapeHtml(options.partHeader(index, total))}</i>\n\n`
+      : "";
+    const marker = annotate ? `\n\n<i>(${index + 1}/${total})</i>` : "";
+    return `${header}${part}${marker}`;
+  });
 }

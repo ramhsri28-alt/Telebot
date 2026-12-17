@@ -174,6 +174,14 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
   let parts: string[];
   let itemIds: string[];
   const slot = input.slot ?? 0;
+  const digestLabel =
+    input.module === "earning"
+      ? "Earning opportunities"
+      : input.module === "career"
+        ? "Career opportunities"
+        : "Daily news";
+  const partHeader = (index: number, total: number): string =>
+    `${digestLabel} — part ${index + 1} of ${total}`;
 
   if (input.module === "news") {
     const brief = await newsRepo.findBrief(input.db, { digestDate: input.runKey });
@@ -185,7 +193,7 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
       }
       return ok(outcome);
     }
-    parts = splitBlocks(buildNewsBlocks(brief.data.payload));
+    parts = splitBlocks(buildNewsBlocks(brief.data.payload), { partHeader });
     itemIds = brief.data.item_ids;
     outcome.itemCount = itemIds.length;
   } else {
@@ -241,6 +249,7 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
         counts: { evaluated: loaded.data.evaluated, qualified: entries.length },
         degraded: policy.degradationNotice,
       }),
+      { partHeader },
     );
     itemIds = entries.map((entry) => entry.item.id);
   }

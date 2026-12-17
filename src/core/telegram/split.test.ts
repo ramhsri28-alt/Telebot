@@ -95,6 +95,24 @@ describe("message splitting", () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 
+  it("labels every part with a repeated digest header within the limit", () => {
+    const entries = Array.from({ length: 12 }, (_, index) =>
+      makeEntry({ item: { title: `Opportunity ${index + 1}`, summary: "word ".repeat(120) } }),
+    );
+    const parts = splitBlocks(buildBriefingBlocks({ module: "earning", now: TEST_NOW, entries }), {
+      partHeader: (index, total) => `Earning opportunities — part ${index + 1} of ${total}`,
+    });
+
+    expect(parts.length).toBeGreaterThan(1);
+    parts.forEach((part, index) => {
+      expect(part).toContain(
+        `<i>Earning opportunities — part ${index + 1} of ${parts.length}</i>`,
+      );
+      expect(part.length).toBeLessThanOrEqual(TELEGRAM_MAX_MESSAGE);
+      expect(balanced(part)).toBe(true);
+    });
+  });
+
   it("uses a budget below Telegram's hard limit by default", () => {
     expect(SAFE_MESSAGE_LIMIT).toBeLessThan(TELEGRAM_MAX_MESSAGE);
   });
