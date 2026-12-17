@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -117,6 +118,9 @@ export default async function DashboardPage() {
 
       <p className="muted" data-testid="schedule-note">
         {scheduleNote}
+      </p>
+      <p>
+        <Link href="/dashboard/sources">Manage Earning and News sources</Link>
       </p>
 
       {status.ok ? (
