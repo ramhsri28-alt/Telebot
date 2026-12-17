@@ -328,6 +328,88 @@ describe("empty and partial results", () => {
   });
 });
 
+describe("daily earning limit and second slot", () => {
+  it("sends only new items in slot 2 and never repeats a slot 1 item", async () => {
+    const content = opportunities(5);
+    const { fake, telegram } = setup({ content });
+    const deliverSlot = (slot: number) =>
+      deliverBriefing({
+        db: fake.client,
+        telegram: telegram.client,
+        module: "earning",
+        runKey: RUN_KEY,
+        now: TEST_NOW,
+        recipients: [OWNER],
+        leaseOwner: `slot-${slot}`,
+        slot,
+      });
+
+    const first = await deliverSlot(0);
+    expect(first.ok).toBe(true);
+    const firstIds = fake.rows("deliveries").find((row) => row.slot === 0)?.item_ids as string[];
+    expect(firstIds).toHaveLength(5);
+
+    for (let index = 0; index < 5; index += 1) {
+      const item = makeItem({ title: `New opportunity ${index + 1}` });
+      fake.rows("items").push({ ...item });
+      fake.rows("item_modules").push({ ...makeMembership({ item_id: item.id }) });
+    }
+
+    const second = await deliverSlot(1);
+    expect(second.ok).toBe(true);
+    const secondIds = fake.rows("deliveries").find((row) => row.slot === 1)?.item_ids as string[];
+    expect(secondIds).toHaveLength(5);
+    expect(secondIds.some((id) => firstIds.includes(id))).toBe(false);
+    expect(telegram.sent.length).toBeGreaterThan(0);
+  });
+
+  it("caps the whole day at 12 items, so slot 2 sends nothing after 12", async () => {
+    const { fake, telegram } = setup({ content: opportunities(15) });
+    const common = {
+      db: fake.client,
+      telegram: telegram.client,
+      module: "earning" as const,
+      runKey: RUN_KEY,
+      now: TEST_NOW,
+      recipients: [OWNER],
+      leaseOwner: "cap-test",
+    };
+    await deliverBriefing({ ...common, slot: 0 });
+    expect((fake.rows("deliveries")[0]?.item_ids as string[]).length).toBe(12);
+    const before = telegram.sent.length;
+
+    const second = await deliverBriefing({ ...common, slot: 1 });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.data.skipped[0]?.reason).toBe("daily_limit_reached");
+    expect(fake.rows("deliveries").some((row) => row.slot === 1)).toBe(false);
+    expect(telegram.sent).toHaveLength(before);
+  });
+
+  it("sends nothing for slot 2 when slot 1 covered every available item", async () => {
+    const { fake, telegram } = setup({ content: opportunities(2) });
+    const common = {
+      db: fake.client,
+      telegram: telegram.client,
+      module: "earning" as const,
+      runKey: RUN_KEY,
+      now: TEST_NOW,
+      recipients: [OWNER],
+      leaseOwner: "slot-test",
+    };
+    await deliverBriefing({ ...common, slot: 0 });
+    const before = telegram.sent.length;
+
+    const second = await deliverBriefing({ ...common, slot: 1 });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.data.sent).toHaveLength(0);
+    expect(second.data.skipped[0]?.reason).toBe("no_new_items_for_slot");
+    expect(telegram.sent).toHaveLength(before);
+    expect(fake.rows("deliveries").some((row) => row.slot === 1)).toBe(false);
+  });
+});
+
 describe("recipient selection", () => {
   it("includes the owner without a subscription row", () => {
     expect(selectRecipients({ ownerChatId: OWNER, subscriptions: [] })).toEqual([OWNER]);

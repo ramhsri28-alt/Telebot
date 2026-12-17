@@ -204,6 +204,32 @@ async function listAwaitingSend(
   return parseRows(deliveryRowSchema, result.data);
 }
 
+/** Rows for one module and run key, used to exclude items already sent today. */
+async function listByRun(
+  db: QueryClient,
+  input: {
+    module: ModuleId;
+    runKey: string;
+    statuses?: readonly ("pending" | "sending" | "sent" | "failed" | "unknown")[];
+    limit?: number;
+  },
+): Promise<DbResult<DeliveryRow[]>> {
+  if (!input.runKey) return dbFailInvalid("run_key");
+  const result = await db.table<unknown>("deliveries").select({
+    columns: DELIVERY_COLUMNS,
+    filters: [
+      { column: "module", op: "eq", value: input.module },
+      { column: "run_key", op: "eq", value: input.runKey },
+      ...(input.statuses && input.statuses.length > 0
+        ? [{ column: "status", op: "in" as const, value: [...input.statuses] }]
+        : []),
+    ],
+    limit: input.limit ?? 20,
+  });
+  if (!result.ok) return result;
+  return parseRows(deliveryRowSchema, result.data);
+}
+
 /**
  * Recent delivery rows, newest first. The status reader uses one query for all
  * three modules instead of one per module.
@@ -234,5 +260,6 @@ export const deliveriesRepo = {
   releaseExpiredLeases,
   get,
   listAwaitingSend,
+  listByRun,
   listRecent,
 };

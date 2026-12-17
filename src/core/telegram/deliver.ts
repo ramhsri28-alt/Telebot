@@ -17,8 +17,7 @@ import { err, fail, ok, type AppError, type Result } from "@/shared/types/result
 import { buildBriefingBlocks } from "./briefing";
 import { buildNewsBlocks } from "./news-briefing";
 import { isAmbiguousSendError, type TelegramClient } from "./client";
-import { loadBriefingEntries } from "./queries";
-import { BRIEFING_LIMIT } from "./commands";
+import { briefingLimitFor, loadBriefingEntries } from "./queries";
 import { splitBlocks } from "./split";
 
 /**
@@ -174,6 +173,7 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
   // shared actionable-membership reader.
   let parts: string[];
   let itemIds: string[];
+  const slot = input.slot ?? 0;
 
   if (input.module === "news") {
     const brief = await newsRepo.findBrief(input.db, { digestDate: input.runKey });
@@ -189,13 +189,47 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
     itemIds = brief.data.item_ids;
     outcome.itemCount = itemIds.length;
   } else {
+    const dailyLimit = input.limit ?? briefingLimitFor(input.module);
+    let alreadySentIds: string[] = [];
+    if (slot > 0) {
+      const earlier = await deliveriesRepo.listByRun(input.db, {
+        module: input.module,
+        runKey: input.runKey,
+        statuses: ["sent", "sending", "unknown"],
+        limit: 20,
+      });
+      if (!earlier.ok) return err(toAppError(earlier.error));
+      alreadySentIds = [
+        ...new Set(
+          earlier.data
+            .filter((row) => row.slot < slot)
+            .flatMap((row) => row.item_ids),
+        ),
+      ];
+    }
+
+    const remaining = Math.max(0, dailyLimit - alreadySentIds.length);
+    if (slot > 0 && remaining === 0) {
+      for (const chatId of input.recipients) {
+        outcome.skipped.push({ chatId, reason: "daily_limit_reached" });
+      }
+      return ok(outcome);
+    }
+
     const loaded = await loadBriefingEntries(input.db, {
       module: input.module,
-      limit: input.limit ?? BRIEFING_LIMIT,
+      limit: remaining,
+      excludeItemIds: alreadySentIds,
     });
     if (!loaded.ok) return err(toAppError(loaded.error));
 
     const entries = loaded.data.entries;
+    if (slot > 0 && entries.length === 0) {
+      for (const chatId of input.recipients) {
+        outcome.skipped.push({ chatId, reason: "no_new_items_for_slot" });
+      }
+      return ok(outcome);
+    }
     outcome.itemCount = entries.length;
 
     parts = splitBlocks(
@@ -218,7 +252,7 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
       module: input.module,
       runKey: input.runKey,
       leaseOwner: input.leaseOwner,
-      slot: input.slot ?? 0,
+      slot,
     });
     if (!claimed.ok) {
       outcome.failed.push({ chatId, reason: `claim_failed:${claimed.error.code ?? "db_error"}`, ambiguous: false });

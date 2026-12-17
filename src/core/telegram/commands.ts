@@ -12,7 +12,7 @@ import { nepalDate } from "@/shared/utils/nepal-time";
 
 import { buildBriefingBlocks, buildNoDataBlocks } from "./briefing";
 import { buildNewsBlocks } from "./news-briefing";
-import { loadBriefingEntries } from "./queries";
+import { briefingLimitFor, loadBriefingEntries } from "./queries";
 import { footer, heading, note, paragraph, type RenderBlock } from "./render";
 
 /**
@@ -273,7 +273,10 @@ async function latestCommand(
     return ok(buildNewsBlocks(brief.payload));
   }
 
-  const loaded = await loadBriefingEntries(context.db, { module: latestModule, limit: BRIEFING_LIMIT });
+  const loaded = await loadBriefingEntries(context.db, {
+    module: latestModule,
+    limit: briefingLimitFor(latestModule),
+  });
   if (!loaded.ok) {
     return err({ code: loaded.error.code ?? "db_error", message: DB_UNAVAILABLE, stage: "deliver" });
   }

@@ -1,6 +1,6 @@
 import { eligibilityStatus, evaluateEligibility, type EligibilityFacts, type OwnerProfile } from "@/core/eligibility";
 import { canonicalizeUrl, dedupeCandidates, urlIdentity } from "@/core/research";
-import { selectBriefing, type SelectionCandidate } from "@/core/selection";
+import { EARNING_SELECTION_LIMIT, selectBriefing, type SelectionCandidate } from "@/core/selection";
 import { nepalDate } from "@/shared/utils/nepal-time";
 import {
   scoreItem,
@@ -38,7 +38,7 @@ import {
  */
 
 /** How many opportunities one daily briefing may list. */
-export const EARNING_DAILY_LIMIT = 12;
+export const EARNING_DAILY_LIMIT = EARNING_SELECTION_LIMIT;
 /** Lower bar for a listing whose details are missing but not contradicted. */
 export const EARNING_MIN_SCORE = 20;
 
