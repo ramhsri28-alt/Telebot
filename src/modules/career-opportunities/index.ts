@@ -207,7 +207,7 @@ export async function runCareerModule(
   // Sources: seed the declarative list so health is recorded per source, then read
   // every row (including disabled ones) so an owner's disable is respected rather
   // than re-enabled by the seed.
-  const seeded = await sourcesRepo.upsertMany(db, careerSourceSeeds());
+  const seeded = await sourcesRepo.seedDefaults(db, careerSourceSeeds());
   if (!seeded.ok) return fail("sources_seed_failed");
 
   const rowsResult = await sourcesRepo.listAll(db, CAREER_MODULE);

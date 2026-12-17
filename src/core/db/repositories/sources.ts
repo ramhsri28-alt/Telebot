@@ -108,6 +108,7 @@ export type SourceSeed = {
 async function upsertMany(
   db: QueryClient,
   seeds: readonly SourceSeed[],
+  options: { ignoreDuplicates?: boolean } = {},
 ): Promise<DbResult<SourceRow[]>> {
   if (seeds.length === 0) return dbFailInvalid("source_seeds");
 
@@ -127,10 +128,22 @@ async function upsertMany(
 
   const result = await db.table<unknown>("sources").upsert(rows, {
     onConflict: "module,url",
+    ignoreDuplicates: options.ignoreDuplicates === true,
     select: SOURCE_COLUMNS,
   });
   if (!result.ok) return result;
   return parseRows(sourceRowSchema, result.data);
+}
+
+/**
+ * Adds missing default rows only. Existing rows are never rewritten, so owner
+ * edits to enabled state, trust and order survive every collection run.
+ */
+async function seedDefaults(
+  db: QueryClient,
+  seeds: readonly SourceSeed[],
+): Promise<DbResult<SourceRow[]>> {
+  return upsertMany(db, seeds, { ignoreDuplicates: true });
 }
 
 export const sourcesRepo = {
@@ -138,6 +151,7 @@ export const sourcesRepo = {
   listEvery,
   listEnabled,
   upsertMany,
+  seedDefaults,
   recordFetchResult,
   countEnabled,
   countAll,

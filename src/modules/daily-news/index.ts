@@ -156,7 +156,7 @@ export async function runNewsModule(input: NewsRunInput): Promise<Result<NewsRun
     });
   };
 
-  const seeded = await sourcesRepo.upsertMany(db, newsSourceSeeds());
+  const seeded = await sourcesRepo.seedDefaults(db, newsSourceSeeds());
   if (!seeded.ok) return fail("sources_seed_failed");
 
   const rowsResult = await sourcesRepo.listAll(db, NEWS_MODULE);

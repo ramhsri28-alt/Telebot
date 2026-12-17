@@ -1,4 +1,5 @@
 import type { SourceRow } from "@/core/db";
+import { resolveSources } from "@/core/sources";
 
 import type { NewsSource } from "./contract";
 
@@ -334,25 +335,12 @@ export const NEWS_SOURCE_BY_KEY: ReadonlyMap<string, NewsSource> = new Map(
  * and classification happens later rather than being guessed here.
  */
 export function resolveNewsSources(rows: readonly SourceRow[]): NewsSource[] {
-  const rowsByUrl = new Map(rows.map((row) => [row.url, row]));
-  const resolved: NewsSource[] = [];
-  const seen = new Set<string>();
-
-  for (const source of NEWS_SOURCES) {
-    const row = rowsByUrl.get(source.url);
-    seen.add(source.url);
-    resolved.push({
-      ...source,
-      isEnabled: row ? row.is_enabled : source.isEnabled,
-      trust: row && Number.isFinite(row.trust) ? row.trust : source.trust,
-      fetchOrder: row && Number.isFinite(row.fetch_order) ? row.fetch_order : source.fetchOrder,
-    });
-  }
-
-  for (const row of rows) {
-    if (seen.has(row.url)) continue;
-    if (row.kind !== "rss") continue;
-    resolved.push({
+  return resolveSources<NewsSource>({
+    module: "news",
+    declared: NEWS_SOURCES,
+    rows,
+    acceptRow: (row) => row.kind === "rss",
+    fromRow: (row) => ({
       key: row.parser_key ?? row.url,
       name: row.name,
       url: row.url,
@@ -364,12 +352,8 @@ export function resolveNewsSources(rows: readonly SourceRow[]): NewsSource[] {
       isEnabled: row.is_enabled,
       categoryHint: null,
       notes: "Added in the sources table by the owner; section not declared.",
-    });
-  }
-
-  return resolved
-    .filter((source) => source.isEnabled)
-    .sort((a, b) => a.fetchOrder - b.fetchOrder);
+    }),
+  });
 }
 
 export type NewsSourceSeed = {

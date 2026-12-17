@@ -207,7 +207,7 @@ export async function runEarningModule(
   // Sources: seed the declarative list so health is recorded per source, then read
   // every row (including disabled ones) so an owner's disable is respected rather
   // than re-enabled by the seed.
-  const seeded = await sourcesRepo.upsertMany(db, earningSourceSeeds());
+  const seeded = await sourcesRepo.seedDefaults(db, earningSourceSeeds());
   if (!seeded.ok) return fail("sources_seed_failed");
 
   const rowsResult = await sourcesRepo.listAll(db, EARNING_MODULE);
