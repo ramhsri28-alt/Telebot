@@ -286,6 +286,9 @@ export type EarningSourceSeed = {
   language: "ne" | "en" | "other";
   trust: number;
   fetchOrder: number;
+  isEnabled: boolean;
+  platform: string;
+  notes: string;
 };
 
 /** Rows to seed so per-source health can be recorded. */
@@ -299,5 +302,8 @@ export function earningSourceSeeds(): EarningSourceSeed[] {
     language: source.language,
     trust: source.trust,
     fetchOrder: source.fetchOrder,
+    isEnabled: source.isEnabled,
+    platform: source.name.split("—")[0]?.trim() ?? source.name,
+    notes: source.notes,
   }));
 }

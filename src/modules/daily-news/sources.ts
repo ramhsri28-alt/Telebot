@@ -365,6 +365,10 @@ export type NewsSourceSeed = {
   language: "ne" | "en" | "other";
   trust: number;
   fetchOrder: number;
+  isEnabled: boolean;
+  platform: string;
+  notes: string;
+  categoryHint: "nepal" | "world" | "technology" | "ai" | "science" | "business" | null;
 };
 
 /** Rows to seed so per-source health can be recorded in `sources`. */
@@ -378,5 +382,9 @@ export function newsSourceSeeds(): NewsSourceSeed[] {
     language: source.language,
     trust: source.trust,
     fetchOrder: source.fetchOrder,
+    isEnabled: source.isEnabled,
+    platform: source.name,
+    notes: source.notes,
+    categoryHint: source.categoryHint ?? null,
   }));
 }

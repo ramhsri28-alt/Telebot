@@ -229,7 +229,19 @@ export function createFakeQueryClient(
           failure_count: 0,
           etag: null,
           last_modified: null,
+          platform: "",
+          notes: "",
+          category_hint: null,
+          settings: {},
+          archived_at: null,
+          last_success_at: null,
+          last_item_count: 0,
+          is_owner_added: false,
         };
+      case "source_checks":
+        return { http_status: null, error: null, item_count: 0, duration_ms: 0 };
+      case "source_changes":
+        return { source_id: null, actor: "owner", changes: {} };
       default:
         return {};
     }

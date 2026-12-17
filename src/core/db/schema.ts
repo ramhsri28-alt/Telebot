@@ -118,10 +118,41 @@ export const sourceRowSchema = z.object({
   failure_count: z.number().default(0),
   etag: z.string().nullable().default(null),
   last_modified: z.string().nullable().default(null),
+  platform: z.string().default(""),
+  notes: z.string().default(""),
+  category_hint: z.enum(["nepal", "world", "technology", "ai", "science", "business"]).nullable().default(null),
+  settings: z.record(z.string(), z.unknown()).default({}),
+  archived_at: nullableIso,
+  last_success_at: nullableIso,
+  last_item_count: z.number().default(0),
+  is_owner_added: z.boolean().default(false),
   created_at: iso,
   updated_at: iso,
 });
 export type SourceRow = z.infer<typeof sourceRowSchema>;
+
+export const sourceCheckRowSchema = z.object({
+  id: z.string().uuid(),
+  source_id: z.string().uuid(),
+  checked_at: iso,
+  ok: z.boolean(),
+  http_status: z.number().nullable().default(null),
+  error: z.string().nullable().default(null),
+  item_count: z.number().default(0),
+  duration_ms: z.number().default(0),
+});
+export type SourceCheckRow = z.infer<typeof sourceCheckRowSchema>;
+
+export const sourceChangeRowSchema = z.object({
+  id: z.string().uuid(),
+  source_id: z.string().uuid().nullable().default(null),
+  module: moduleIdSchema,
+  action: z.string(),
+  actor: z.string().default("owner"),
+  changes: z.record(z.string(), z.unknown()).default({}),
+  created_at: iso,
+});
+export type SourceChangeRow = z.infer<typeof sourceChangeRowSchema>;
 
 export const runRowSchema = z.object({
   id: z.string().uuid(),

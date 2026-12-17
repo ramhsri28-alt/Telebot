@@ -188,6 +188,9 @@ export type CareerSourceSeed = {
   language: "ne" | "en" | "other";
   trust: number;
   fetchOrder: number;
+  isEnabled: boolean;
+  platform: string;
+  notes: string;
 };
 
 export function careerSourceSeeds(): CareerSourceSeed[] {
@@ -200,5 +203,8 @@ export function careerSourceSeeds(): CareerSourceSeed[] {
     language: source.language,
     trust: source.trust,
     fetchOrder: source.fetchOrder,
+    isEnabled: source.isEnabled,
+    platform: source.name.split("—")[0]?.trim() ?? source.name,
+    notes: source.notes,
   }));
 }

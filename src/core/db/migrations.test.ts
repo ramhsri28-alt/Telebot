@@ -74,7 +74,7 @@ describe("migrations", () => {
         order by c.relname`,
     );
 
-    expect(rows.length).toBe(18);
+    expect(rows.length).toBe(20);
     expect(rows.filter((row) => !row.rls)).toEqual([]);
 
     const policies = await db.query<{ count: number }>(
@@ -89,7 +89,7 @@ describe("migrations", () => {
          from information_schema.role_table_grants
         where grantee = 'service_role' and table_schema = 'public' and privilege_type = 'SELECT'`,
     );
-    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(18);
+    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(20);
 
     const rpc = await db.query<{ allowed: boolean }>(
       `select has_function_privilege('service_role',
@@ -676,6 +676,51 @@ describe("migrations", () => {
       `select has_table_privilege('anon', 'public.item_events', 'select') as allowed`,
     );
     expect(anon.rows[0]?.allowed).toBe(false);
+  });
+
+  it("stores source management fields, checks and changes with server-only grants", async () => {
+    const id = await db.query<{ id: string }>(
+      `insert into public.sources (module, name, url, platform, notes, category_hint, settings, is_owner_added)
+       values ('news', 'Owner feed', 'https://owner.example/feed.xml', 'Owner', 'added by owner', 'nepal', '{"lang":"en"}'::jsonb, true)
+       returning id`,
+    );
+    const sourceId = id.rows[0]?.id;
+    expect(sourceId).toBeTruthy();
+
+    await db.query(
+      `insert into public.source_checks (source_id, ok, http_status, item_count, duration_ms)
+       values ($1, true, 200, 4, 120)`,
+      [sourceId],
+    );
+    await db.query(
+      `insert into public.source_changes (source_id, module, action, changes)
+       values ($1, 'news', 'add', '{"url":"https://owner.example/feed.xml"}'::jsonb)`,
+      [sourceId],
+    );
+
+    const stored = await db.query<{ platform: string; last_item_count: number; is_owner_added: boolean; archived_at: string | null }>(
+      `select platform, last_item_count, is_owner_added, archived_at from public.sources where id = $1`,
+      [sourceId],
+    );
+    expect(stored.rows[0]).toMatchObject({ platform: "Owner", last_item_count: 0, is_owner_added: true, archived_at: null });
+
+    await expect(
+      db.query(`update public.sources set category_hint = 'sports' where id = $1`, [sourceId]),
+    ).rejects.toThrow();
+    await expect(
+      db.query(`update public.sources set settings = '[]'::jsonb where id = $1`, [sourceId]),
+    ).rejects.toThrow();
+
+    for (const table of ["source_checks", "source_changes"]) {
+      const anon = await db.query<{ allowed: boolean }>(
+        `select has_table_privilege('anon', 'public.${table}', 'select') as allowed`,
+      );
+      expect(anon.rows[0]?.allowed).toBe(false);
+      const service = await db.query<{ allowed: boolean }>(
+        `select has_table_privilege('service_role', 'public.${table}', 'select') as allowed`,
+      );
+      expect(service.rows[0]?.allowed).toBe(true);
+    }
   });
 
   it("prunes resolved operations only, keeping unresolved deliveries", async () => {

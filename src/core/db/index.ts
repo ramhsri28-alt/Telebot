@@ -69,6 +69,10 @@ export {
   type OwnerSettingsRow,
   type RunRow,
   type RunStatus,
+  sourceChangeRowSchema,
+  sourceCheckRowSchema,
+  type SourceChangeRow,
+  type SourceCheckRow,
   type SourceRow,
   type SubscriptionRow,
   type TelegramUserRow,
@@ -89,6 +93,12 @@ export {
   type ModuleItem,
 } from "./repositories/item-modules";
 export { sourcesRepo, type SourceOutcome, type SourceSeed } from "./repositories/sources";
+export {
+  sourceManagementRepo,
+  MANAGED_SOURCE_MODULES,
+  type AddSourceRecord,
+  type UpdateSourceRecord,
+} from "./repositories/source-management";
 export { runsRepo, type RunFinishInput, type RunStartInput } from "./repositories/runs";
 export { deliveriesRepo, type ClaimInput, type ConfirmInput } from "./repositories/deliveries";
 export { aiUsageRepo, type AttemptFinish, type AttemptStart } from "./repositories/ai-usage";

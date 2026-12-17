@@ -29,8 +29,28 @@ export const ADAPTER_IDS = [
 ] as const;
 export type AdapterId = (typeof ADAPTER_IDS)[number];
 
+export const ADAPTER_KIND: Record<AdapterId, "rss" | "json" | "html_list"> = {
+  "generic.rss": "rss",
+  "generic.json": "json",
+  "generic.html_list": "html_list",
+  "weworkremotely.rss": "rss",
+  "freelancer.json": "json",
+  "himalayas.json": "json",
+  "workingnomads.json": "json",
+  "remoteok.json": "json",
+  "remotive.json": "json",
+  "jobicy.json": "json",
+  "arbeitnow.json": "json",
+  "devfolio.json": "json",
+  "devpost.html_list": "html_list",
+};
+
 export function isAdapterId(value: string | null | undefined): value is AdapterId {
   return typeof value === "string" && (ADAPTER_IDS as readonly string[]).includes(value);
+}
+
+export function adapterKindOf(value: string | null | undefined): "rss" | "json" | "html_list" | null {
+  return isAdapterId(value) ? ADAPTER_KIND[value] : null;
 }
 
 type Rec = Record<string, unknown>;

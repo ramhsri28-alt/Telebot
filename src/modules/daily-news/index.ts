@@ -170,6 +170,10 @@ export async function runNewsModule(input: NewsRunInput): Promise<Result<NewsRun
   const collected = await collectNews({ sources, http, context: input.context, now, ...(input.checkRobots === undefined ? {} : { checkRobots: input.checkRobots }) });
 
   const sourceIds = idBySourceKey(sources, rows);
+  const itemCountBySource = new Map<string, number>();
+  for (const item of collected.items) {
+    itemCountBySource.set(item.sourceKey, (itemCountBySource.get(item.sourceKey) ?? 0) + 1);
+  }
   for (const report of collected.sources) {
     const sourceId = sourceIds.get(report.key);
     if (!sourceId) continue;
@@ -179,6 +183,7 @@ export async function runNewsModule(input: NewsRunInput): Promise<Result<NewsRun
       etag: report.etag,
       lastModified: report.lastModified,
       fetchedAt: now,
+      itemCount: itemCountBySource.get(report.key) ?? 0,
     });
     if (!recorded.ok) logger.warn({ code: recorded.error.code, source: report.key }, "source_health_not_recorded");
   }
