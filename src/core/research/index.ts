@@ -77,3 +77,10 @@ export {
   type ParserKind,
   type RawSourceItem,
 } from "./parsers";
+
+export {
+  ADAPTER_IDS,
+  isAdapterId,
+  parseWithAdapter,
+  type AdapterId,
+} from "./adapters";

@@ -230,6 +230,7 @@ export async function collectEarning(input: CollectInput): Promise<CollectOutcom
       body: response.data.body,
       language: source.language,
       baseUrl: source.url,
+      adapterId: source.parserKey,
     });
 
     if (!parsed.ok) {

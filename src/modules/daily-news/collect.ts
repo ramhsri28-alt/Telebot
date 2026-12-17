@@ -250,6 +250,7 @@ async function collectSource(
     body: response.data.body,
     language: source.language,
     baseUrl: source.url,
+    adapterId: source.parserKey,
   });
 
   if (!parsed.ok) {
