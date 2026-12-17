@@ -185,6 +185,56 @@ describe("owner commands", () => {
     expect(h.sent[0]?.text).toContain("No opportunities are stored yet.");
   });
 
+  it("saves owner feedback from inline buttons and answers repeated presses safely", async () => {
+    const item = makeItem({ title: "Owner feedback item" });
+    const h = harness({
+      items: [{ ...item }],
+      item_modules: [{ ...makeMembership({ item_id: item.id, module: "earning" }) }],
+    });
+    const callback = (data: string, chatId = OWNER): ParsedUpdate => {
+      const parsed = parseUpdate({
+        update_id: 2,
+        callback_query: {
+          id: "cb-1",
+          from: { id: chatId, is_bot: false },
+          data,
+          message: { chat: { id: chatId, type: "private" } },
+        },
+      });
+      if (!parsed.ok || parsed.data === null) throw new Error("callback fixture did not parse");
+      return parsed.data;
+    };
+
+    const first = await handleUpdate(callback(`fb|earning|useful|${item.id}`), h.deps);
+    expect(first.ok && first.data.handled).toBe(true);
+    const second = await handleUpdate(callback(`fb|earning|not_interested|${item.id}`), h.deps);
+    expect(second.ok && second.data.handled).toBe(true);
+    expect(h.rows("item_feedback")).toHaveLength(1);
+    expect(h.rows("item_feedback")[0]).toMatchObject({ verdict: "not_interested", chat_id: OWNER });
+    expect(h.sent).toHaveLength(0);
+  });
+
+  it("ignores feedback callbacks from a stranger", async () => {
+    const item = makeItem({ title: "Private feedback item" });
+    const h = harness({
+      items: [{ ...item }],
+      item_modules: [{ ...makeMembership({ item_id: item.id, module: "earning" }) }],
+    });
+    const parsed = parseUpdate({
+      update_id: 3,
+      callback_query: {
+        id: "cb-2",
+        from: { id: STRANGER, is_bot: false },
+        data: `fb|earning|useful|${item.id}`,
+        message: { chat: { id: STRANGER, type: "private" } },
+      },
+    });
+    if (!parsed.ok || parsed.data === null) throw new Error("callback fixture did not parse");
+    const outcome = await handleUpdate(parsed.data, h.deps);
+    expect(outcome.ok && outcome.data.ignoredReason).toBe("not_owner");
+    expect(h.rows("item_feedback")).toHaveLength(0);
+  });
+
   it("answers an unrecognised command with the help text", async () => {
     const h = harness();
 

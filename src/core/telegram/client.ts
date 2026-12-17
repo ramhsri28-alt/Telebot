@@ -22,16 +22,24 @@ export const TELEGRAM_API_BASE = "https://api.telegram.org";
 export const DEFAULT_SEND_TIMEOUT_MS = 10_000;
 export const DEFAULT_MAX_ATTEMPTS = 3;
 
+export type InlineKeyboardButton = {
+  text: string;
+  callbackData: string;
+};
+
 export type SendMessageInput = {
   chatId: number;
   text: string;
   disablePreview?: boolean;
+  /** Rows of inline buttons; omitted when a message has no controls. */
+  inlineKeyboard?: readonly (readonly InlineKeyboardButton[])[];
 };
 
 export type SendMessageOutcome = { messageId: number };
 
 export type TelegramClient = {
   sendMessage(input: SendMessageInput): Promise<Result<SendMessageOutcome>>;
+  answerCallbackQuery?(input: { callbackQueryId: string; text?: string }): Promise<Result<{ ok: true }>>;
 };
 
 export type TelegramFetchResponse = {
@@ -184,6 +192,18 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
           text: input.text,
           parse_mode: "HTML",
           disable_web_page_preview: input.disablePreview ?? true,
+          ...(input.inlineKeyboard && input.inlineKeyboard.length > 0
+            ? {
+                reply_markup: {
+                  inline_keyboard: input.inlineKeyboard.map((row) =>
+                    row.map((button) => ({
+                      text: button.text,
+                      callback_data: button.callbackData,
+                    })),
+                  ),
+                },
+              }
+            : {}),
         }),
         signal: controller.signal,
       });
@@ -311,6 +331,40 @@ export function createTelegramClient(options: TelegramClientOptions): TelegramCl
         message: redact(error.message),
         retryable: isRetryableSendError(error),
       });
+    },
+
+    async answerCallbackQuery(input): Promise<Result<{ ok: true }>> {
+      if (token.length === 0) {
+        return err(fail("telegram_not_configured", "TELEGRAM_BOT_TOKEN is not configured", { stage: "deliver" }));
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      if (typeof timer === "object" && "unref" in timer && typeof timer.unref === "function") {
+        timer.unref();
+      }
+      try {
+        const response = await fetchImpl(`${baseUrl}/bot${token}/answerCallbackQuery`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            callback_query_id: input.callbackQueryId,
+            ...(input.text ? { text: input.text.slice(0, 200) } : {}),
+          }),
+          signal: controller.signal,
+        });
+        await safeText(response);
+        if (response.status >= 200 && response.status < 300) return ok({ ok: true });
+        return err(
+          fail("telegram_callback_answer_failed", `Telegram returned ${response.status}`, {
+            stage: "deliver",
+            status: response.status,
+          }),
+        );
+      } catch {
+        return err(fail("telegram_callback_answer_failed", "Callback answer failed", { stage: "deliver" }));
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }

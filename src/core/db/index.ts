@@ -69,10 +69,15 @@ export {
   type OwnerSettingsRow,
   type RunRow,
   type RunStatus,
+  FEEDBACK_VERDICTS,
+  feedbackVerdictSchema,
+  itemFeedbackRowSchema,
   sourceChangeRowSchema,
   sourceCheckRowSchema,
   type SourceChangeRow,
   type SourceCheckRow,
+  type FeedbackVerdict,
+  type ItemFeedbackRow,
   type SourceRow,
   type SubscriptionRow,
   type TelegramUserRow,
@@ -93,6 +98,10 @@ export {
   type ModuleItem,
 } from "./repositories/item-modules";
 export { sourcesRepo, type SourceOutcome, type SourceSeed } from "./repositories/sources";
+export {
+  itemFeedbackRepo,
+  FEEDBACK_COLUMNS,
+} from "./repositories/item-feedback";
 export {
   sourceManagementRepo,
   MANAGED_SOURCE_MODULES,

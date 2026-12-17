@@ -67,6 +67,23 @@ const updateSchema = z
         text: z.string().optional(),
       })
       .optional(),
+    callback_query: z
+      .object({
+        id: z.string(),
+        from: z
+          .object({
+            id: z.number().optional(),
+            is_bot: z.boolean().optional(),
+          })
+          .optional(),
+        data: z.string().optional(),
+        message: z
+          .object({
+            chat: z.object({ id: z.number(), type: z.string().optional() }),
+          })
+          .optional(),
+      })
+      .optional(),
   })
   .passthrough();
 
@@ -77,6 +94,7 @@ export type ParsedUpdate = {
   text: string | null;
   fromId: number | null;
   fromBot: boolean;
+  callbackQuery?: { id: string; data: string | null } | null;
 };
 
 /**
@@ -92,6 +110,24 @@ export function parseUpdate(raw: unknown): Result<ParsedUpdate | null> {
     }));
   }
 
+  const callback = parsed.data.callback_query;
+  if (callback) {
+    const chat = callback.message?.chat;
+    if (!chat) return ok(null);
+    return ok({
+      chatId: chat.id,
+      chatType: chat.type ?? "private",
+      isPrivate: (chat.type ?? "private") === "private",
+      text: null,
+      fromId: callback.from?.id ?? null,
+      fromBot: callback.from?.is_bot === true,
+      callbackQuery: {
+        id: callback.id,
+        data: typeof callback.data === "string" ? callback.data : null,
+      },
+    });
+  }
+
   const message = parsed.data.message;
   if (!message) return ok(null);
 
@@ -102,5 +138,6 @@ export function parseUpdate(raw: unknown): Result<ParsedUpdate | null> {
     text: typeof message.text === "string" ? message.text : null,
     fromId: message.from?.id ?? null,
     fromBot: message.from?.is_bot === true,
+    callbackQuery: null,
   });
 }

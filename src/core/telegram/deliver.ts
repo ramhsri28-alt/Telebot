@@ -15,8 +15,9 @@ import type { ModuleId } from "@/shared/types/modules";
 import { err, fail, ok, type AppError, type Result } from "@/shared/types/result";
 
 import { buildBriefingBlocks } from "./briefing";
+import { FEEDBACK_VERDICTS, feedbackCallbackData, FEEDBACK_LABELS } from "@/core/feedback";
 import { buildNewsBlocks } from "./news-briefing";
-import { isAmbiguousSendError, type TelegramClient } from "./client";
+import { isAmbiguousSendError, type InlineKeyboardButton, type TelegramClient } from "./client";
 import { briefingLimitFor, loadBriefingEntries } from "./queries";
 import { splitBlocks } from "./split";
 
@@ -246,7 +247,11 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
         now: input.now,
         runKey: input.runKey,
         entries,
-        counts: { evaluated: loaded.data.evaluated, qualified: entries.length },
+        counts: {
+          evaluated: loaded.data.evaluated,
+          qualified: entries.length,
+          feedback: loaded.data.feedback,
+        },
         degraded: policy.degradationNotice,
       }),
       { partHeader },
@@ -278,8 +283,25 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
     const messageIds: number[] = [];
     let failure: AppError | null = null;
 
-    for (const part of parts) {
-      const sent = await input.telegram.sendMessage({ chatId, text: part });
+    // Feedback controls ride on the final message, one row per delivered item.
+    const feedbackKeyboard: InlineKeyboardButton[][] =
+      itemIds.length === 0
+        ? []
+        : itemIds.map((itemId, index) =>
+            FEEDBACK_VERDICTS.map((verdict) => ({
+              text: `${index + 1} ${FEEDBACK_LABELS[verdict]}`,
+              callbackData: feedbackCallbackData({ module: input.module, verdict, itemId }),
+            })),
+          );
+
+    for (let partIndex = 0; partIndex < parts.length; partIndex += 1) {
+      const part = parts[partIndex] ?? "";
+      const isLast = partIndex === parts.length - 1;
+      const sent = await input.telegram.sendMessage({
+        chatId,
+        text: part,
+        ...(isLast && feedbackKeyboard.length > 0 ? { inlineKeyboard: feedbackKeyboard } : {}),
+      });
       if (!sent.ok) {
         failure = sent.error;
         break;

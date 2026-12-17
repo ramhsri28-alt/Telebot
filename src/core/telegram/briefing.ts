@@ -63,6 +63,11 @@ export type BriefingEntry = {
 export type BriefingCounts = {
   evaluated: number;
   qualified: number;
+  feedback?: {
+    usefulBoosted: number;
+    similarDownranked: number;
+    suppressed: number;
+  };
 };
 
 export type BriefingInput = {
@@ -258,6 +263,15 @@ export function buildBriefingBlocks(input: BriefingInput): RenderBlock[] {
 
     const shortfall = outcomeNote(input);
     if (shortfall) blocks.push(note(shortfall));
+
+    const feedback = input.counts?.feedback;
+    if (feedback && (feedback.usefulBoosted > 0 || feedback.similarDownranked > 0 || feedback.suppressed > 0)) {
+      const parts: string[] = [];
+      if (feedback.usefulBoosted > 0) parts.push(`${feedback.usefulBoosted} boosted from Useful feedback`);
+      if (feedback.similarDownranked > 0) parts.push(`${feedback.similarDownranked} downranked from Not interested feedback`);
+      if (feedback.suppressed > 0) parts.push(`${feedback.suppressed} hidden after Wrong or Expired feedback`);
+      blocks.push(note(`Feedback applied: ${parts.join("; ")}. Eligibility checks were not changed.`));
+    }
   }
 
   const footerBits: string[] = [];

@@ -120,7 +120,8 @@ export default async function DashboardPage() {
         {scheduleNote}
       </p>
       <p>
-        <Link href="/dashboard/sources">Manage Earning and News sources</Link>
+        <Link href="/dashboard/sources">Manage Earning and News sources</Link> ·{" "}
+        <Link href="/dashboard/feedback">Give feedback on recent items</Link>
       </p>
 
       {status.ok ? (

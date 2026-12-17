@@ -64,6 +64,22 @@ describe("Telegram client", () => {
     });
   });
 
+  it("sends inline feedback buttons as reply_markup", async () => {
+    const { client, calls } = clientWith([response(200, { ok: true, result: { message_id: 8 } })]);
+
+    await client.sendMessage({
+      chatId: 42,
+      text: "digest",
+      inlineKeyboard: [[{ text: "1 Useful", callbackData: "fb|earning|useful|x" }]],
+    });
+
+    expect(calls[0]?.body).toMatchObject({
+      reply_markup: {
+        inline_keyboard: [[{ text: "1 Useful", callback_data: "fb|earning|useful|x" }]],
+      },
+    });
+  });
+
   it("refuses to send without a token", async () => {
     const { logger } = capturingLogger();
     const fetch = scriptedFetch([]);

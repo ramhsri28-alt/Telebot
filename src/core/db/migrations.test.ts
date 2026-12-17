@@ -74,7 +74,7 @@ describe("migrations", () => {
         order by c.relname`,
     );
 
-    expect(rows.length).toBe(20);
+    expect(rows.length).toBe(21);
     expect(rows.filter((row) => !row.rls)).toEqual([]);
 
     const policies = await db.query<{ count: number }>(
@@ -89,7 +89,7 @@ describe("migrations", () => {
          from information_schema.role_table_grants
         where grantee = 'service_role' and table_schema = 'public' and privilege_type = 'SELECT'`,
     );
-    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(20);
+    expect(tables.rows[0]?.count).toBeGreaterThanOrEqual(21);
 
     const rpc = await db.query<{ allowed: boolean }>(
       `select has_function_privilege('service_role',
@@ -721,6 +721,48 @@ describe("migrations", () => {
       );
       expect(service.rows[0]?.allowed).toBe(true);
     }
+  });
+
+  it("stores one current feedback row per chat, item and module with server-only grants", async () => {
+    const itemId = await insertItem("6".repeat(64), "Feedback item");
+    await db.query(
+      `insert into public.item_feedback (chat_id, item_id, module, verdict)
+       values (42, $1, 'earning', 'useful')`,
+      [itemId],
+    );
+    await db.query(
+      `update public.item_feedback set verdict = 'not_interested' where chat_id = 42 and item_id = $1 and module = 'earning'`,
+      [itemId],
+    );
+    const stored = await db.query<{ count: number; verdict: string }>(
+      `select count(*)::int as count, min(verdict) as verdict from public.item_feedback where item_id = $1`,
+      [itemId],
+    );
+    expect(stored.rows[0]).toEqual({ count: 1, verdict: "not_interested" });
+
+    await expect(
+      db.query(
+        `insert into public.item_feedback (chat_id, item_id, module, verdict)
+         values (42, $1, 'earning', 'useful')`,
+        [itemId],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into public.item_feedback (chat_id, item_id, module, verdict)
+         values (42, $1, 'earning', 'bad_verdict')`,
+        [itemId],
+      ),
+    ).rejects.toThrow();
+
+    const anon = await db.query<{ allowed: boolean }>(
+      `select has_table_privilege('anon', 'public.item_feedback', 'select') as allowed`,
+    );
+    expect(anon.rows[0]?.allowed).toBe(false);
+    const service = await db.query<{ allowed: boolean }>(
+      `select has_table_privilege('service_role', 'public.item_feedback', 'select') as allowed`,
+    );
+    expect(service.rows[0]?.allowed).toBe(true);
   });
 
   it("prunes resolved operations only, keeping unresolved deliveries", async () => {

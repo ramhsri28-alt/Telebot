@@ -242,6 +242,8 @@ export function createFakeQueryClient(
         return { http_status: null, error: null, item_count: 0, duration_ms: 0 };
       case "source_changes":
         return { source_id: null, actor: "owner", changes: {} };
+      case "item_feedback":
+        return { note: null };
       default:
         return {};
     }

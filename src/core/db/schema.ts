@@ -154,6 +154,22 @@ export const sourceChangeRowSchema = z.object({
 });
 export type SourceChangeRow = z.infer<typeof sourceChangeRowSchema>;
 
+export const FEEDBACK_VERDICTS = ["useful", "not_interested", "wrong", "expired"] as const;
+export type FeedbackVerdict = (typeof FEEDBACK_VERDICTS)[number];
+export const feedbackVerdictSchema = z.enum(FEEDBACK_VERDICTS);
+
+export const itemFeedbackRowSchema = z.object({
+  id: z.string().uuid(),
+  chat_id: z.number(),
+  item_id: z.string().uuid(),
+  module: moduleIdSchema,
+  verdict: feedbackVerdictSchema,
+  note: z.string().nullable().default(null),
+  created_at: iso,
+  updated_at: iso,
+});
+export type ItemFeedbackRow = z.infer<typeof itemFeedbackRowSchema>;
+
 export const runRowSchema = z.object({
   id: z.string().uuid(),
   module: moduleIdSchema,

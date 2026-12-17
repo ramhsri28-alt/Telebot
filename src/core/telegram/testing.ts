@@ -120,26 +120,41 @@ export function makeEntry(overrides: {
 
 export type ScriptedTelegram = {
   client: TelegramClient;
-  sent: { chatId: number; text: string }[];
+  sent: {
+    chatId: number;
+    text: string;
+    inlineKeyboard?: readonly (readonly { text: string; callbackData: string }[])[];
+  }[];
+  answered: { callbackQueryId: string; text?: string }[];
 };
 
 /** A client that replies from a script; after the script it always succeeds. */
 export function scriptedTelegram(
   script: readonly Result<SendMessageOutcome>[] = [],
 ): ScriptedTelegram {
-  const sent: { chatId: number; text: string }[] = [];
+  const sent: ScriptedTelegram["sent"] = [];
+  const answered: ScriptedTelegram["answered"] = [];
   const queue = [...script];
   let messageId = 1_000;
 
   return {
     sent,
+    answered,
     client: {
       async sendMessage(input) {
-        sent.push({ chatId: input.chatId, text: input.text });
+        sent.push({
+          chatId: input.chatId,
+          text: input.text,
+          ...(input.inlineKeyboard ? { inlineKeyboard: input.inlineKeyboard } : {}),
+        });
         const next = queue.shift();
         if (next) return next;
         messageId += 1;
         return ok({ messageId });
+      },
+      async answerCallbackQuery(input) {
+        answered.push(input);
+        return ok({ ok: true as const });
       },
     },
   };

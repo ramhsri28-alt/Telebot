@@ -290,7 +290,11 @@ async function latestCommand(
       module: latestModule,
       now: context.now,
       entries: loaded.data.entries,
-      counts: { evaluated: loaded.data.evaluated, qualified: loaded.data.entries.length },
+      counts: {
+        evaluated: loaded.data.evaluated,
+        qualified: loaded.data.entries.length,
+        feedback: loaded.data.feedback,
+      },
       title: `Latest ${moduleLabel(latestModule).toLowerCase()}`,
     }),
   );

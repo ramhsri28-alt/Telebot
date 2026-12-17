@@ -127,6 +127,28 @@ function setup(scenario: Scenario = {}) {
   return { fake, telegram, run, recipients };
 }
 
+describe("feedback controls", () => {
+  it("attaches feedback buttons for every delivered item to the final message", async () => {
+    const { fake, telegram } = setup();
+    await deliverBriefing({
+      db: fake.client,
+      telegram: telegram.client,
+      module: "earning",
+      runKey: RUN_KEY,
+      now: TEST_NOW,
+      recipients: [OWNER],
+      leaseOwner: "feedback-test",
+    });
+    const last = telegram.sent[telegram.sent.length - 1];
+    const buttons = last?.inlineKeyboard?.flat() ?? [];
+    expect(buttons).toHaveLength(8);
+    expect(buttons[0]?.text).toBe("1 Useful");
+    expect(buttons[0]?.callbackData).toContain("fb|earning|useful|");
+    expect(buttons[3]?.text).toBe("1 Expired");
+    expect("feedback-test").toBeTruthy();
+  });
+});
+
 describe("delivery idempotency", () => {
   it("sends once and records the Telegram message ids", async () => {
     const { fake, telegram, run } = setup();

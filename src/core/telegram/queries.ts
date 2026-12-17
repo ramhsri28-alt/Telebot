@@ -1,7 +1,9 @@
 import {
   careerRepo,
   earningRepo,
+  itemFeedbackRepo,
   itemModulesRepo,
+  itemsRepo,
   sourcesRepo,
   type DbResult,
   type ModuleItem,
@@ -10,6 +12,7 @@ import {
 import { EARNING_SELECTION_LIMIT } from "@/core/selection";
 import type { ModuleId } from "@/shared/types/modules";
 import { compareRanked } from "@/shared/utils/scoring";
+import { jaccardSimilarity, normalizeTitle, tokenize } from "@/shared/utils/text";
 
 import { ACTIONABLE_ELIGIBILITY, type BriefingEntry } from "./briefing";
 
@@ -32,7 +35,19 @@ export type LoadedEntries = {
   entries: BriefingEntry[];
   /** Candidates inspected, including ones that did not qualify. */
   evaluated: number;
+  feedback: {
+    usefulBoosted: number;
+    similarDownranked: number;
+    suppressed: number;
+  };
 };
+
+/** Feedback effects are small and time-limited so safety and ranking stay predictable. */
+export const FEEDBACK_BOOST = 5;
+export const FEEDBACK_DOWNRANK = 8;
+export const FEEDBACK_NOT_INTERESTED_SELF_DOWNRANK = 15;
+export const FEEDBACK_NOT_INTERESTED_DAYS = 14;
+export const FEEDBACK_SIMILARITY_THRESHOLD = 0.45;
 
 function isActionable(item: ModuleItem): boolean {
   const status = item.membership.eligibility_status;
@@ -66,30 +81,100 @@ export async function loadBriefingEntries(
   if (!memberships.ok) return memberships;
 
   const excluded = new Set(input.excludeItemIds ?? []);
-  const candidates = memberships.data
+  const visibleCandidates = memberships.data
     .filter((entry) => isVisible(entry, input.module))
     .filter((entry) => !excluded.has(entry.item.id));
 
-  const ranked = [...candidates].sort((a, b) =>
+  // Feedback is applied only after eligibility/visibility filtering: it can
+  // suppress or nudge ranking, never make an ineligible item visible.
+  const feedbackResult = await itemFeedbackRepo.listForModule(db, {
+    module: input.module,
+    limit: 500,
+  });
+  const feedbackRows = feedbackResult.ok ? feedbackResult.data : [];
+  const feedbackByItem = new Map<string, (typeof feedbackRows)[number]>();
+  for (const row of feedbackRows) {
+    if (!feedbackByItem.has(row.item_id)) feedbackByItem.set(row.item_id, row);
+  }
+  const suppressedIds = new Set(
+    feedbackRows
+      .filter((row) => row.verdict === "wrong" || row.verdict === "expired")
+      .map((row) => row.item_id),
+  );
+  const cutoff = Date.now() - FEEDBACK_NOT_INTERESTED_DAYS * 24 * 60 * 60 * 1000;
+  const notInterestedRows = feedbackRows.filter(
+    (row) =>
+      row.verdict === "not_interested" && Date.parse(row.updated_at) >= cutoff,
+  );
+  const feedbackCounts = { usefulBoosted: 0, similarDownranked: 0, suppressed: 0 };
+
+  let notInterestedTokens: string[][] = [];
+  if (notInterestedRows.length > 0) {
+    const idSet = [...new Set(notInterestedRows.map((row) => row.item_id))];
+    const titles = await itemsRepo.findByIds(db, idSet);
+    if (titles.ok) {
+      const tokensById = new Map(
+        titles.data.map((item) => [item.id, tokenize(normalizeTitle(item.title))]),
+      );
+      notInterestedTokens = notInterestedRows
+        .map((row) => tokensById.get(row.item_id))
+        .filter((tokens): tokens is string[] => Boolean(tokens && tokens.length > 0));
+    }
+  }
+
+  const scored = visibleCandidates
+    .filter((entry) => {
+      if (suppressedIds.has(entry.item.id)) {
+        feedbackCounts.suppressed += 1;
+        return false;
+      }
+      return true;
+    })
+    .map((entry) => {
+      let score = entry.membership.score;
+      const own = feedbackByItem.get(entry.item.id);
+      if (own?.verdict === "useful") {
+        score += FEEDBACK_BOOST;
+        feedbackCounts.usefulBoosted += 1;
+      } else if (own?.verdict === "not_interested" && Date.parse(own.updated_at) >= cutoff) {
+        score -= FEEDBACK_NOT_INTERESTED_SELF_DOWNRANK;
+        feedbackCounts.similarDownranked += 1;
+      } else if (notInterestedTokens.length > 0) {
+        const tokens = tokenize(normalizeTitle(entry.item.title));
+        const similar = notInterestedTokens.some(
+          (other) => jaccardSimilarity(tokens, other) >= FEEDBACK_SIMILARITY_THRESHOLD,
+        );
+        if (similar) {
+          score -= FEEDBACK_DOWNRANK;
+          feedbackCounts.similarDownranked += 1;
+        }
+      }
+      return { entry, score: Math.max(0, Math.min(100, score)) };
+    });
+
+  const ranked = [...scored].sort((a, b) =>
     compareRanked(
       {
-        key: a.item.url_hash,
-        score: a.membership.score,
-        deadline: a.item.deadline,
-        publishedAt: a.item.published_at,
+        key: a.entry.item.url_hash,
+        score: a.score,
+        deadline: a.entry.item.deadline,
+        publishedAt: a.entry.item.published_at,
       },
       {
-        key: b.item.url_hash,
-        score: b.membership.score,
-        deadline: b.item.deadline,
-        publishedAt: b.item.published_at,
+        key: b.entry.item.url_hash,
+        score: b.score,
+        deadline: b.entry.item.deadline,
+        publishedAt: b.entry.item.published_at,
       },
     ),
   );
-  const actionable = ranked.slice(0, Math.max(0, input.limit));
+  const actionable = ranked.slice(0, Math.max(0, input.limit)).map((item) => item.entry);
 
   if (actionable.length === 0) {
-    return { ok: true, data: { entries: [], evaluated: memberships.data.length } };
+    return {
+      ok: true,
+      data: { entries: [], evaluated: memberships.data.length, feedback: feedbackCounts },
+    };
   }
 
   const itemIds = actionable.map((entry) => entry.item.id);
@@ -120,5 +205,8 @@ export async function loadBriefingEntries(
     sourceName: entry.item.source_id ? (sourceNames.get(entry.item.source_id) ?? null) : null,
   }));
 
-  return { ok: true, data: { entries, evaluated: memberships.data.length } };
+  return {
+    ok: true,
+    data: { entries, evaluated: memberships.data.length, feedback: feedbackCounts },
+  };
 }

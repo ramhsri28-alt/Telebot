@@ -1,4 +1,5 @@
 import { telegramUsersRepo, type QueryClient } from "@/core/db";
+import { parseFeedbackCallback, recordFeedback, FEEDBACK_LABELS } from "@/core/feedback";
 import { silentLogger, type Logger } from "@/core/scheduling/logger";
 import { ok, type AppError, type Result } from "@/shared/types/result";
 import { nepalRunKey } from "@/shared/utils/nepal-time";
@@ -124,6 +125,37 @@ export async function handleUpdate(
         });
       }
     }
+  }
+
+  if (update.callbackQuery) {
+    const callback = update.callbackQuery;
+    const parsedFeedback = parseFeedbackCallback(callback.data);
+    if (!parsedFeedback || !deps.db) {
+      await deps.telegram.answerCallbackQuery?.({
+        callbackQueryId: callback.id,
+        text: "Feedback is unavailable for this button.",
+      });
+      return ok({ handled: false, command: null, messagesSent: 0, ignoredReason: "not_a_command" });
+    }
+    const recorded = await recordFeedback(deps.db, {
+      chatId: update.chatId,
+      itemId: parsedFeedback.itemId,
+      module: parsedFeedback.module,
+      verdict: parsedFeedback.verdict,
+      now: deps.now,
+    });
+    await deps.telegram.answerCallbackQuery?.({
+      callbackQueryId: callback.id,
+      text: recorded.ok
+        ? `Saved: ${FEEDBACK_LABELS[parsedFeedback.verdict]}`
+        : "Could not save feedback.",
+    });
+    if (!recorded.ok) {
+      logger.warn({ chat: update.chatId, code: recorded.error.code }, "telegram_feedback_failed");
+    } else {
+      logger.info({ chat: update.chatId, module: parsedFeedback.module }, "telegram_feedback_saved");
+    }
+    return ok({ handled: true, command: "feedback", messagesSent: 0, ignoredReason: null });
   }
 
   if (command === null) {
