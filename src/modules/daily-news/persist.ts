@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  itemHistoryRepo,
   itemModulesRepo,
   itemsRepo,
   newsCategorySchema,
@@ -8,6 +9,9 @@ import {
   newsRepo,
   newsTopicSchema,
   type DbResult,
+  type ItemEventInput,
+  type ItemRow,
+  type NewsClusterRow,
   type QueryClient,
 } from "@/core/db";
 import { err, ok, type Result } from "@/shared/types/result";
@@ -16,7 +20,7 @@ import { normalizeTitle } from "@/shared/utils/text";
 
 import type { AiNewsOverlay } from "./ai";
 import { NEWS_MODULE, newsLanguageSchema } from "./contract";
-import type { EnrichedNewsRecord, NewsClusterDraft } from "./enrich";
+import { sameStoryFingerprint, type EnrichedNewsRecord, type NewsClusterDraft, type StoryFingerprint } from "./enrich";
 
 /**
  * Persist stage: natural-key upserts only.
@@ -183,6 +187,10 @@ type ClusterSnapshot = {
   category: NewsPersistCluster["category"];
   topic: NewsPersistCluster["topic"];
   topicGroup: NewsPersistCluster["topicGroup"];
+  /** Plain source names that covered the story in this run. */
+  sources: string[];
+  /** Lead item id (the linked headline); used for feedback buttons. */
+  leadItemId: string | null;
   headline: string;
   headlineLanguage: NewsPersistCluster["headlineLanguage"];
   headlineEn: string | null;
@@ -245,10 +253,148 @@ function leadFor(
   cluster: NewsPersistCluster,
   records: readonly NewsPersistRecord[],
 ): NewsPersistRecord | null {
-  const siblings = records.filter((record) => record.storyKey === cluster.storyKey);
-  return (
-    siblings.find((record) => record.itemKey === cluster.leadItemKey) ?? siblings[0] ?? null
-  );
+  return records.find((record) => record.itemKey === cluster.leadItemKey) ?? null;
+}
+
+function recordFingerprint(record: NewsPersistRecord): StoryFingerprint {
+  return {
+    urlHash: record.urlHash,
+    canonicalUrl: record.canonicalUrl,
+    language: record.language,
+    titleNorm: normalizeTitle(record.headlineEn ?? record.headlineNe ?? ""),
+    publishedAt: record.publishedAt,
+  };
+}
+
+/** How far back a reused story may last have been seen. */
+const STORY_REUSE_WINDOW_MS = 4 * 24 * 60 * 60 * 1000;
+
+type ReusedCluster = NewsPersistCluster & { existingMemberIds: string[] };
+
+/**
+ * Match today's clusters to stories stored earlier: by URL / canonical link
+ * target from an existing item, then by the same-story title check against
+ * recent cluster members. A match keeps the old `story_key` so the story row is
+ * reused and same-day delivery suppression can use `items.cluster_id`.
+ */
+async function matchExistingStories(input: {
+  db: QueryClient;
+  clusters: readonly NewsPersistCluster[];
+  records: readonly NewsPersistRecord[];
+  existingItems: readonly ItemRow[];
+  now: Date;
+}): Promise<DbResult<ReusedCluster[]>> {
+  const recordByKey = new Map(input.records.map((record) => [record.urlHash, record]));
+  const clusterIdByUrlHash = new Map<string, string>();
+  for (const item of input.existingItems) {
+    if (item.cluster_id) clusterIdByUrlHash.set(item.url_hash, item.cluster_id);
+  }
+
+  const sinceIso = new Date(input.now.getTime() - STORY_REUSE_WINDOW_MS).toISOString();
+  const recent = await newsRepo.listRecentClusters(input.db, { sinceIso, limit: 200 });
+  if (!recent.ok) return recent;
+
+  const referencedIds = [...new Set(clusterIdByUrlHash.values())];
+  const byId = await newsRepo.findClustersByIds(input.db, referencedIds);
+  if (!byId.ok) return byId;
+
+  const clusterById = new Map<string, NewsClusterRow>();
+  for (const row of [...recent.data, ...byId.data]) clusterById.set(row.id, row);
+
+  const members = await newsRepo.listClusterMembers(input.db, [...clusterById.keys()]);
+  if (!members.ok) return members;
+
+  const storyKeysByClusterId = new Map<string, string>();
+  const existingItemIdsByClusterId = new Map<string, string[]>();
+  const storyMembersByKey = new Map<string, StoryFingerprint[]>();
+  for (const row of clusterById.values()) {
+    storyKeysByClusterId.set(row.id, row.story_key);
+    if (!storyMembersByKey.has(row.story_key)) storyMembersByKey.set(row.story_key, []);
+  }
+  for (const row of members.data) {
+    const list = existingItemIdsByClusterId.get(row.cluster_id) ?? [];
+    list.push(row.id);
+    existingItemIdsByClusterId.set(row.cluster_id, list);
+    const storyKey = storyKeysByClusterId.get(row.cluster_id);
+    if (!storyKey) continue;
+    storyMembersByKey.get(storyKey)?.push({
+      urlHash: row.url_hash,
+      canonicalUrl: row.canonical_url,
+      language: row.language,
+      titleNorm: row.title_norm,
+      publishedAt: row.published_at,
+    });
+  }
+  const sortedStoryKeys = [...storyMembersByKey.keys()].sort((a, b) => a.localeCompare(b));
+
+  const raw: ReusedCluster[] = input.clusters.map((cluster) => {
+    let matchedStoryKey: string | null = null;
+
+    for (const key of cluster.itemKeys) {
+      const clusterId = clusterIdByUrlHash.get(key);
+      const storyKey = clusterId ? storyKeysByClusterId.get(clusterId) : undefined;
+      if (storyKey) {
+        matchedStoryKey = storyKey;
+        break;
+      }
+    }
+
+    if (matchedStoryKey === null) {
+      const fingerprints = cluster.itemKeys
+        .map((key) => recordByKey.get(key))
+        .filter((record): record is NewsPersistRecord => record !== undefined)
+        .map(recordFingerprint);
+      for (const storyKey of sortedStoryKeys) {
+        const storyMembers = storyMembersByKey.get(storyKey) ?? [];
+        if (
+          fingerprints.some((fingerprint) =>
+            storyMembers.some((member) => sameStoryFingerprint(fingerprint, member)),
+          )
+        ) {
+          matchedStoryKey = storyKey;
+          break;
+        }
+      }
+    }
+
+    const existingMemberIds =
+      matchedStoryKey === null
+        ? []
+        : [
+            ...new Set(
+              [...clusterById.values()]
+                .filter((row) => row.story_key === matchedStoryKey)
+                .flatMap((row) => existingItemIdsByClusterId.get(row.id) ?? []),
+            ),
+          ];
+
+    return {
+      ...cluster,
+      storyKey: matchedStoryKey ?? cluster.storyKey,
+      existingMemberIds,
+    };
+  });
+
+  // Clusters that resolved to the same existing story merge into one draft.
+  const merged = new Map<string, ReusedCluster>();
+  for (const draft of raw) {
+    const existing = merged.get(draft.storyKey);
+    if (!existing) {
+      merged.set(draft.storyKey, draft);
+      continue;
+    }
+    merged.set(draft.storyKey, {
+      ...existing,
+      itemKeys: [...new Set([...existing.itemKeys, ...draft.itemKeys])],
+      publishers: [...new Set([...existing.publishers, ...draft.publishers])].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+      existingMemberIds: [...new Set([...existing.existingMemberIds, ...draft.existingMemberIds])],
+      score: Math.max(existing.score, draft.score),
+    });
+  }
+
+  return ok([...merged.values()]);
 }
 
 /**
@@ -408,9 +554,31 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
     if (parsed.success) clusterDrafts.push(parsed.data);
   }
 
-  const clusterWrites = clusterDrafts.map((cluster) => ({
+  const matched = await matchExistingStories({
+    db,
+    clusters: clusterDrafts,
+    records,
+    existingItems: existing.data,
+    now: input.now,
+  });
+  let reusedClusters: ReusedCluster[];
+  if (matched.ok) {
+    reusedClusters = matched.data;
+  } else {
+    outcome.failedStages.push("story_reuse");
+    reusedClusters = clusterDrafts.map((cluster) => ({ ...cluster, existingMemberIds: [] }));
+  }
+
+  const totalItemCount = (cluster: ReusedCluster): number => {
+    const todayIds = cluster.itemKeys
+      .map((key) => idByUrlHash.get(key))
+      .filter((id): id is string => typeof id === "string");
+    return new Set([...cluster.existingMemberIds, ...todayIds]).size;
+  };
+
+  const clusterWrites = reusedClusters.map((cluster) => ({
     storyKey: cluster.storyKey,
-    itemCount: cluster.itemKeys.length,
+    itemCount: totalItemCount(cluster),
     leadItemId: idByUrlHash.get(cluster.leadItemKey) ?? null,
     topic: cluster.topic,
     topicGroup: cluster.topicGroup,
@@ -429,7 +597,7 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
   // 6. Link each item to its story. This is what lets a reader open an item and
   //    see the other outlets that carried the same story.
   let linkFailure = false;
-  for (const cluster of clusterDrafts) {
+  for (const cluster of reusedClusters) {
     const clusterId = clusterIdByStoryKey.get(cluster.storyKey);
     if (!clusterId) continue;
 
@@ -444,15 +612,64 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
   }
   if (linkFailure) outcome.failedStages.push("cluster_links");
 
+  // 6b. History: a new item was seen; a non-lead member was a duplicate of the
+  //     same story. Event keys are deterministic so a re-run adds no duplicates.
+  const eventRunTag = input.runKey ?? digestDate;
+  const events: ItemEventInput[] = [];
+  for (const record of records) {
+    if (known.has(record.urlHash)) continue;
+    const itemId = idByUrlHash.get(record.urlHash);
+    if (!itemId) continue;
+    events.push({
+      itemId,
+      module: NEWS_MODULE,
+      eventType: "seen",
+      runKey: input.runKey ?? null,
+      eventKey: `news:seen:${eventRunTag}:${itemId}`,
+      details: { storyKey: record.storyKey, topic: record.topic, topicGroup: record.topicGroup },
+    });
+  }
+  for (const cluster of reusedClusters) {
+    for (const key of cluster.itemKeys) {
+      if (key === cluster.leadItemKey) continue;
+      const itemId = idByUrlHash.get(key);
+      if (!itemId) continue;
+      events.push({
+        itemId,
+        module: NEWS_MODULE,
+        eventType: "duplicate_seen",
+        runKey: input.runKey ?? null,
+        eventKey: `news:duplicate_seen:${eventRunTag}:${itemId}`,
+        details: { storyKey: cluster.storyKey },
+      });
+    }
+  }
+  if (events.length > 0) {
+    const recorded = await itemHistoryRepo.recordEvents(db, events);
+    if (!recorded.ok) outcome.failedStages.push("events");
+  }
+
   // 7. The day's brief: one row per (digest_date, module), rewritten on a re-run.
-  const snapshots: ClusterSnapshot[] = clusterDrafts.map((cluster) => {
+  const recordByKey = new Map(records.map((record) => [record.urlHash, record]));
+  const snapshots: ClusterSnapshot[] = reusedClusters.map((cluster) => {
     const lead = leadFor(cluster, records);
+    const members = cluster.itemKeys
+      .map((key) => recordByKey.get(key))
+      .filter((record): record is NewsPersistRecord => record !== undefined);
+    const sources = [...new Set(members.map((member) => member.sourceName))].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    const todayIds = cluster.itemKeys
+      .map((key) => idByUrlHash.get(key))
+      .filter((id): id is string => typeof id === "string");
     return {
       storyKey: cluster.storyKey,
       rank: cluster.rank,
       category: cluster.category,
       topic: cluster.topic,
       topicGroup: cluster.topicGroup,
+      sources,
+      leadItemId: idByUrlHash.get(cluster.leadItemKey) ?? todayIds[0] ?? null,
       headline: cluster.headline,
       headlineLanguage: cluster.headlineLanguage,
       headlineEn: lead?.headlineEn ?? null,
@@ -463,11 +680,9 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
       sourceUrl: lead?.sourceUrl ?? null,
       publishedAt: cluster.publishedAt,
       score: cluster.score,
-      itemCount: cluster.itemKeys.length,
+      itemCount: totalItemCount(cluster),
       publishers: [...cluster.publishers],
-      itemIds: cluster.itemKeys
-        .map((key) => idByUrlHash.get(key))
-        .filter((id): id is string => typeof id === "string"),
+      itemIds: todayIds,
       ai: (() => {
         const overlay = lead ? (input.aiOverlays?.get(lead.urlHash) ?? null) : null;
         if (!overlay) return null;
@@ -491,7 +706,7 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
     digestDate,
     module: NEWS_MODULE,
     payload: {
-      version: 1,
+      version: 2,
       module: NEWS_MODULE,
       digestDate,
       generatedAt: input.now.toISOString(),

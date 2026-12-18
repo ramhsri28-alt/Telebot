@@ -590,3 +590,107 @@ describe("persistNews — optional AI overlay", () => {
     expect(db.rows("news_details")).toHaveLength(1);
   });
 });
+
+describe("persistNews — cross-run story reuse and history", () => {
+  it("reuses the story_key across days when the same URL appears again", async () => {
+    const db = createFakeQueryClient({}, { now: () => NOW });
+    await persist(db.client, enrich([newsItem(english)]));
+    const firstCluster = db.rows("news_clusters")[0];
+    const firstKey = firstCluster?.story_key;
+    const firstId = firstCluster?.id;
+
+    const nextDay = new Date(NOW.getTime() + 24 * 60 * 60 * 1000);
+    const outcome = enrich([newsItem(english)]);
+    const second = await persistNews({
+      db: db.client,
+      records: outcome.records,
+      clusters: outcome.clusters,
+      now: nextDay,
+      digestDate: "2026-12-07",
+    });
+    expect(second.ok).toBe(true);
+
+    expect(db.rows("news_clusters")).toHaveLength(1);
+    expect(db.rows("news_clusters")[0]?.story_key).toBe(firstKey);
+    expect(db.rows("news_clusters")[0]?.id).toBe(firstId);
+
+    const payload = db.rows("news_briefs").find((row) => row.digest_date === "2026-12-07")
+      ?.payload as {
+      version: number;
+      clusters: {
+        storyKey: string;
+        topic: string;
+        topicGroup: string;
+        sources: string[];
+        leadItemId: string | null;
+      }[];
+    };
+    expect(payload.version).toBe(2);
+    expect(payload.clusters[0]?.storyKey).toBe(firstKey);
+    expect(payload.clusters[0]?.topicGroup).toBe("nepali");
+    expect(payload.clusters[0]?.topic).toBe("business");
+    expect(payload.clusters[0]?.sources).toEqual(["Kantipur"]);
+    expect(payload.clusters[0]?.leadItemId).toBeTruthy();
+  });
+
+  it("reuses a story by similar title with a close publish time and a new link", async () => {
+    const db = createFakeQueryClient({}, { now: () => NOW });
+    await persist(db.client, enrich([newsItem(english)]));
+    const firstKey = db.rows("news_clusters")[0]?.story_key;
+
+    const later = new Date(NOW.getTime() + 24 * 60 * 60 * 1000);
+    const day2 = enrichNews({
+      items: [
+        newsItem({
+          ...english,
+          url: "https://onlinekhabar.example.com/budget-passed",
+          sourceKey: "onlinekhabar-ne",
+          sourceName: "Onlinekhabar",
+          publisher: "Onlinekhabar",
+          publishedAt: "2026-12-06T23:00:00.000Z",
+        }),
+      ],
+      now: later,
+    });
+    const second = await persistNews({
+      db: db.client,
+      records: day2.records,
+      clusters: day2.clusters,
+      now: later,
+      digestDate: "2026-12-07",
+    });
+    expect(second.ok).toBe(true);
+
+    expect(db.rows("news_clusters")).toHaveLength(1);
+    expect(db.rows("news_clusters")[0]?.story_key).toBe(firstKey);
+    expect(db.rows("news_clusters")[0]?.item_count).toBe(2);
+    const items = db.rows("items");
+    expect(items).toHaveLength(2);
+    expect(new Set(items.map((row) => row.cluster_id)).size).toBe(1);
+  });
+
+  it("records seen and duplicate_seen events once per item and run", async () => {
+    const db = createFakeQueryClient({}, { now: () => NOW });
+    const outcome = enrich([
+      newsItem(english),
+      newsItem({
+        ...english,
+        url: "https://other.example.com/budget-passed",
+        sourceKey: "khabarhub-en",
+        sourceName: "Khabarhub",
+        publisher: "Khabarhub",
+        trust: 60,
+      }),
+    ]);
+    expect(outcome.clusters).toHaveLength(1);
+
+    const first = await persist(db.client, outcome);
+    expect(first.ok).toBe(true);
+    const events = db.rows("item_events");
+    expect(events.filter((event) => event.event_type === "seen")).toHaveLength(2);
+    expect(events.filter((event) => event.event_type === "duplicate_seen")).toHaveLength(1);
+
+    await persist(db.client, outcome);
+    expect(db.rows("item_events")).toHaveLength(3);
+  });
+});

@@ -621,7 +621,15 @@ function containment(a: readonly string[], b: readonly string[]): number {
  * days. A missing date is unknown, not a day, so it never blocks a merge — but a
  * date that *conflicts* does.
  */
-export function isSameStory(a: RawNewsItem, b: RawNewsItem): boolean {
+export type StoryFingerprint = {
+  urlHash: string;
+  canonicalUrl: string;
+  language: Language;
+  titleNorm: string;
+  publishedAt: string | null;
+};
+
+export function sameStoryFingerprint(a: StoryFingerprint, b: StoryFingerprint): boolean {
   if (a.urlHash === b.urlHash) return true;
   if (a.canonicalUrl === b.canonicalUrl) return true;
   // Different scripts share no tokens; a merge there would be an assertion, not
@@ -654,6 +662,10 @@ export function isSameStory(a: RawNewsItem, b: RawNewsItem): boolean {
 
   if (jaccardSimilarity(left, right) < NEWS_CLUSTER_SIMILARITY) return false;
   return containment(left, right) >= NEWS_CLUSTER_CONTAINMENT;
+}
+
+export function isSameStory(a: RawNewsItem, b: RawNewsItem): boolean {
+  return sameStoryFingerprint(a, b);
 }
 
 /** Lead: highest trust, then the earliest publication, then the smallest hash. */

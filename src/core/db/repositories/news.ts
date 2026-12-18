@@ -39,6 +39,18 @@ const CLUSTER_COLUMNS =
   "id,story_key,first_seen_at,item_count,lead_item_id,topic,topic_group,last_seen_at,created_at,updated_at";
 const BRIEF_COLUMNS = "id,digest_date,module,payload,item_ids,created_at,updated_at";
 
+export const newsClusterMemberRowSchema = z.object({
+  id: z.string().uuid(),
+  cluster_id: z.string().uuid(),
+  url_hash: z.string(),
+  canonical_url: z.string(),
+  title: z.string(),
+  title_norm: z.string(),
+  language: z.enum(["ne", "en", "other"]),
+  published_at: z.string().nullable().default(null),
+});
+export type NewsClusterMemberRow = z.infer<typeof newsClusterMemberRowSchema>;
+
 const MAX_HEADLINE = 500;
 const MAX_SUMMARY = 600;
 const MAX_PUBLISHER = 200;
@@ -269,6 +281,54 @@ async function upsertClusters(
   return parseRows(newsClusterRowSchema, written.data);
 }
 
+/** Clusters seen recently (by `last_seen_at`), newest first. */
+async function listRecentClusters(
+  db: QueryClient,
+  input: { sinceIso: string; limit?: number },
+): Promise<DbResult<NewsClusterRow[]>> {
+  const limit = Math.min(300, Math.max(1, input.limit ?? 200));
+  const result = await db.table<unknown>("news_clusters").select({
+    columns: CLUSTER_COLUMNS,
+    filters: [{ column: "last_seen_at", op: "gte", value: input.sinceIso }],
+    order: [{ column: "last_seen_at", ascending: false }],
+    limit,
+  });
+  if (!result.ok) return result;
+  return parseRows(newsClusterRowSchema, result.data);
+}
+
+/** Load clusters by id, for stories already referenced by an existing item. */
+async function findClustersByIds(
+  db: QueryClient,
+  clusterIds: readonly string[],
+): Promise<DbResult<NewsClusterRow[]>> {
+  const ids = [...new Set(clusterIds.filter((id) => z.string().uuid().safeParse(id).success))];
+  if (ids.length === 0) return dbOk([]);
+  const result = await db.table<unknown>("news_clusters").select({
+    columns: CLUSTER_COLUMNS,
+    filters: [{ column: "id", op: "in", value: ids }],
+    limit: ids.length,
+  });
+  if (!result.ok) return result;
+  return parseRows(newsClusterRowSchema, result.data);
+}
+
+/** Member items for a set of clusters, used to match new stories to old ones. */
+async function listClusterMembers(
+  db: QueryClient,
+  clusterIds: readonly string[],
+): Promise<DbResult<NewsClusterMemberRow[]>> {
+  const ids = [...new Set(clusterIds.filter((id) => z.string().uuid().safeParse(id).success))];
+  if (ids.length === 0) return dbOk([]);
+  const result = await db.table<unknown>("items").select({
+    columns: "id,cluster_id,url_hash,canonical_url,title,title_norm,language,published_at",
+    filters: [{ column: "cluster_id", op: "in", value: ids }],
+    limit: 2000,
+  });
+  if (!result.ok) return result;
+  return parseRows(newsClusterMemberRowSchema, result.data);
+}
+
 async function findClusterByStoryKey(
   db: QueryClient,
   storyKey: string,
@@ -377,6 +437,9 @@ export const newsRepo = {
   findDetailsByIds,
   upsertClusters,
   attachItemsToCluster,
+  listRecentClusters,
+  findClustersByIds,
+  listClusterMembers,
   findClusterByStoryKey,
   upsertBrief,
   findBrief,
