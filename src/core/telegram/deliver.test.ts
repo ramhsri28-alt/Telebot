@@ -567,3 +567,98 @@ describe("multi-module delivery", () => {
     expect(telegram.sent).toHaveLength(1);
   });
 });
+
+describe("news digest delivery", () => {
+  function v2Brief(count: number): { clusters: Record<string, unknown>[]; itemIds: string[] } {
+    const clusters: Record<string, unknown>[] = [];
+    const itemIds: string[] = [];
+    for (let index = 1; index <= count; index += 1) {
+      const itemId = uuid();
+      itemIds.push(itemId);
+      clusters.push({
+        storyKey: `story-${index}`,
+        rank: index,
+        topic: "business",
+        topicGroup: "nepali",
+        headline: `Story ${index}`,
+        summaryEn: `Summary ${index}.`,
+        publisher: "Kantipur",
+        sourceUrl: `https://example.com/news/${index}`,
+        sources: ["Kantipur"],
+        leadItemId: itemId,
+        itemIds: [itemId],
+      });
+    }
+    return { clusters, itemIds };
+  }
+
+  function setupNews(count: number) {
+    const brief = v2Brief(count);
+    const fake = createFakeQueryClient(
+      {
+        runs: [runRow({ module: "news", items_new: count, sources_ok: 2 })],
+        news_briefs: [
+          {
+            id: uuid(),
+            module: "news",
+            digest_date: RUN_KEY,
+            created_at: "2026-12-05T01:20:00.000Z",
+            updated_at: "2026-12-05T01:20:00.000Z",
+            payload: { version: 2, clusters: brief.clusters },
+            item_ids: brief.itemIds,
+          },
+        ],
+        deliveries: [],
+      },
+      { now: () => TEST_NOW },
+    );
+    const telegram = scriptedTelegram();
+    const deliverSlot = (slot: number) =>
+      deliverBriefing({
+        db: fake.client,
+        telegram: telegram.client,
+        module: "news",
+        runKey: RUN_KEY,
+        now: TEST_NOW,
+        recipients: [OWNER],
+        leaseOwner: `sweeper:news:${slot}`,
+        slot,
+      });
+    return { fake, telegram, deliverSlot, brief };
+  }
+
+  it("caps each subtopic at 5, then slot 2 sends only the unsent stories today", async () => {
+    const { fake, telegram, deliverSlot } = setupNews(7);
+
+    const first = await deliverSlot(0);
+    expect(first.ok).toBe(true);
+    const slot0 = fake.rows("deliveries").find((row) => row.slot === 0);
+    expect((slot0?.item_ids as string[]).length).toBe(5);
+    expect(telegram.sent[0]?.text).toContain("Story 1");
+    expect(telegram.sent[0]?.text).toContain("Story 5");
+    expect(telegram.sent[0]?.text).not.toContain("Story 6");
+
+    const second = await deliverSlot(1);
+    expect(second.ok).toBe(true);
+    const slot1 = fake.rows("deliveries").find((row) => row.slot === 1);
+    expect((slot1?.item_ids as string[]).length).toBe(2);
+    expect(telegram.sent[1]?.text).toContain("Story 6");
+    expect(telegram.sent[1]?.text).toContain("Story 7");
+    expect(telegram.sent[1]?.text).not.toContain("Story 1 ");
+    expect(fake.rows("item_events").filter((event) => event.event_type === "delivered")).toHaveLength(7);
+  });
+
+  it("sends nothing for slot 2 when every story was already sent today", async () => {
+    const { fake, telegram, deliverSlot } = setupNews(2);
+
+    await deliverSlot(0);
+    const before = telegram.sent.length;
+    const second = await deliverSlot(1);
+
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.data.skipped[0]?.reason).toBe("no_new_stories");
+    expect(telegram.sent).toHaveLength(before);
+    expect(fake.rows("deliveries").some((row) => row.slot === 1)).toBe(false);
+  });
+});

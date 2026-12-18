@@ -966,4 +966,48 @@ describe("schedule consistency and security hardening", () => {
       owner_can: true,
     });
   });
+
+  it("stores news topic fields with allow-lists on details and clusters", async () => {
+    const itemId = await insertItem("a1".repeat(32), "Nepal budget story");
+
+    await db.query(
+      `insert into public.news_details
+         (item_id, category, headline_en, source_url, topic, topic_group)
+       values ($1, 'nepal', 'Nepal budget story', 'https://example.com/news/topic-1', 'business', 'nepali')`,
+      [itemId],
+    );
+
+    const stored = await db.query<{ topic: string; topic_group: string }>(
+      `select topic, topic_group from public.news_details where item_id = $1`,
+      [itemId],
+    );
+    expect(stored.rows[0]).toEqual({ topic: "business", topic_group: "nepali" });
+
+    await expect(
+      db.query(
+        `update public.news_details set topic = 'science' where item_id = $1`,
+        [itemId],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `update public.news_details set topic_group = 'world' where item_id = $1`,
+        [itemId],
+      ),
+    ).rejects.toThrow();
+
+    const cluster = await db.query<{ id: string; last_seen_at: string | null }>(
+      `insert into public.news_clusters (story_key, item_count, topic, topic_group, last_seen_at)
+       values ('topic-test-story', 1, 'war', 'international', now())
+       returning id, last_seen_at`,
+    );
+    expect(cluster.rows[0]?.last_seen_at).toBeTruthy();
+
+    await expect(
+      db.query(`update public.news_clusters set topic = 'science' where story_key = 'topic-test-story'`),
+    ).rejects.toThrow();
+    await expect(
+      db.query(`update public.news_clusters set topic_group = 'local' where story_key = 'topic-test-story'`),
+    ).rejects.toThrow();
+  });
 });

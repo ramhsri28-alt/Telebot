@@ -68,6 +68,31 @@ function splitOversizedBlock(rendered: string, limit: number): string[] {
  * Blocks → one or more message bodies, each within the limit. Order is never
  * changed and nothing is dropped: an opportunity is never silently trimmed away.
  */
+type SectionState = { group: string | null; topic: string | null };
+
+function applySectionHeading(block: RenderBlock, state: SectionState): void {
+  if (block.kind === "groupHeading") {
+    state.group = `<b>${escapeHtml(block.text)}</b>`;
+    state.topic = null;
+  } else if (block.kind === "topicHeading") {
+    state.topic = `<b>${escapeHtml(block.text)}</b>`;
+  }
+}
+
+/**
+ * Headings to repeat at the start of a new part when the current part is cut in
+ * the middle of a group/subtopic. A part that starts with a fresh group heading
+ * needs no repeat; a part that starts with a new subtopic repeats its group.
+ */
+function repeatedSectionPrefix(block: RenderBlock, state: SectionState): string {
+  const lines: string[] = [];
+  if (block.kind !== "groupHeading" && state.group) lines.push(state.group);
+  if (block.kind !== "groupHeading" && block.kind !== "topicHeading" && state.topic) {
+    lines.push(state.topic);
+  }
+  return lines.join("\n");
+}
+
 export function splitBlocks(blocks: readonly RenderBlock[], options: SplitOptions = {}): string[] {
   const requestedLimit = Math.min(
     TELEGRAM_MAX_MESSAGE,
@@ -80,6 +105,7 @@ export function splitBlocks(blocks: readonly RenderBlock[], options: SplitOption
 
   const parts: string[] = [];
   let current = "";
+  const section: SectionState = { group: null, topic: null };
 
   const flush = (): void => {
     if (current.trim().length > 0) parts.push(current);
@@ -88,23 +114,31 @@ export function splitBlocks(blocks: readonly RenderBlock[], options: SplitOption
 
   for (const block of blocks) {
     const rendered = renderBlock(block);
-    if (rendered.trim().length === 0) continue;
+    if (rendered.trim().length === 0) {
+      applySectionHeading(block, section);
+      continue;
+    }
 
     const candidate = current.length === 0 ? rendered : `${current}${SEPARATOR}${rendered}`;
     if (candidate.length <= limit) {
       current = candidate;
+      applySectionHeading(block, section);
       continue;
     }
 
     flush();
-    if (rendered.length <= limit) {
-      current = rendered;
+    applySectionHeading(block, section);
+    const prefix = repeatedSectionPrefix(block, section);
+    const combined = prefix.length > 0 ? `${prefix}${SEPARATOR}${rendered}` : rendered;
+
+    if (combined.length <= limit) {
+      current = combined;
       continue;
     }
 
-    for (const chunk of splitOversizedBlock(rendered, limit)) {
-      parts.push(chunk);
-    }
+    const chunks = splitOversizedBlock(combined, limit);
+    for (const chunk of chunks.slice(0, -1)) parts.push(chunk);
+    current = chunks[chunks.length - 1] ?? "";
   }
 
   flush();

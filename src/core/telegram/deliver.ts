@@ -1,6 +1,7 @@
 import {
   canDeliverNow,
   deliveriesRepo,
+  itemHistoryRepo,
   newsRepo,
   runsRepo,
   subscriptionsRepo,
@@ -16,7 +17,7 @@ import { err, fail, ok, type AppError, type Result } from "@/shared/types/result
 
 import { buildBriefingBlocks } from "./briefing";
 import { FEEDBACK_VERDICTS, feedbackCallbackData, FEEDBACK_LABELS } from "@/core/feedback";
-import { buildNewsBlocks } from "./news-briefing";
+import { buildNewsDigest } from "./news-briefing";
 import { isAmbiguousSendError, type InlineKeyboardButton, type TelegramClient } from "./client";
 import { briefingLimitFor, loadBriefingEntries } from "./queries";
 import { splitBlocks } from "./split";
@@ -194,8 +195,38 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
       }
       return ok(outcome);
     }
-    parts = splitBlocks(buildNewsBlocks(brief.data.payload), { partHeader });
-    itemIds = brief.data.item_ids;
+    // Same-day repeat control: stories whose item was already sent in an
+    // earlier slot today are skipped. A story may come again on a later day.
+    let alreadySentItemIds: string[] = [];
+    if (slot > 0) {
+      const earlier = await deliveriesRepo.listByRun(input.db, {
+        module: input.module,
+        runKey: input.runKey,
+        statuses: ["sent", "sending", "unknown"],
+        limit: 20,
+      });
+      if (!earlier.ok) return err(toAppError(earlier.error));
+      alreadySentItemIds = [
+        ...new Set(
+          earlier.data
+            .filter((row) => row.slot < slot)
+            .flatMap((row) => row.item_ids),
+        ),
+      ];
+    }
+
+    const digest = buildNewsDigest(brief.data.payload, {
+      excludeItemIds: alreadySentItemIds,
+    });
+    if (slot > 0 && digest.storyCount === 0) {
+      for (const chatId of input.recipients) {
+        outcome.skipped.push({ chatId, reason: "no_new_stories" });
+      }
+      return ok(outcome);
+    }
+
+    parts = splitBlocks(digest.blocks, { partHeader });
+    itemIds = digest.itemIds.length > 0 ? digest.itemIds : brief.data.item_ids;
     outcome.itemCount = itemIds.length;
   } else {
     const dailyLimit = input.limit ?? briefingLimitFor(input.module);
@@ -324,6 +355,25 @@ export async function deliverBriefing(input: DeliverInput): Promise<Result<Deliv
           ambiguous: false,
         });
         continue;
+      }
+      if (input.module === "news" && itemIds.length > 0) {
+        const recorded = await itemHistoryRepo.recordEvents(
+          input.db,
+          itemIds.map((itemId) => ({
+            itemId,
+            module: "news" as const,
+            eventType: "delivered" as const,
+            runKey: input.runKey,
+            eventKey: `news:delivered:${input.runKey}:${slot}:${itemId}`,
+            details: { slot },
+          })),
+        );
+        if (!recorded.ok) {
+          logger.warn(
+            { module: input.module, run_key: input.runKey, code: recorded.error.code },
+            "news_delivery_events_failed",
+          );
+        }
       }
       outcome.sent.push({ chatId, messageIds });
       logger.info(

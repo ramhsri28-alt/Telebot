@@ -16,7 +16,9 @@ export type RenderBlock =
   | { kind: "paragraph"; text: string }
   | { kind: "note"; text: string }
   | { kind: "item"; title: string; url: string | null; lines: readonly string[] }
-  | { kind: "footer"; text: string };
+  | { kind: "footer"; text: string }
+  | { kind: "groupHeading"; text: string }
+  | { kind: "topicHeading"; text: string };
 
 export function heading(text: string): RenderBlock {
   return { kind: "heading", text };
@@ -32,6 +34,16 @@ export function note(text: string): RenderBlock {
 
 export function footer(text: string): RenderBlock {
   return { kind: "footer", text };
+}
+
+/** Big digest group title (for example NEPALI NEWS). */
+export function groupHeading(text: string): RenderBlock {
+  return { kind: "groupHeading", text };
+}
+
+/** Subtopic title inside a digest group (for example Business). */
+export function topicHeading(text: string): RenderBlock {
+  return { kind: "topicHeading", text };
 }
 
 /**
@@ -54,6 +66,8 @@ export function itemBlock(input: {
 export function renderBlock(block: RenderBlock): string {
   switch (block.kind) {
     case "heading":
+    case "groupHeading":
+    case "topicHeading":
       return `<b>${escapeHtml(block.text)}</b>`;
     case "paragraph":
       return escapeHtml(block.text);

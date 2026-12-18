@@ -116,4 +116,26 @@ describe("message splitting", () => {
   it("uses a budget below Telegram's hard limit by default", () => {
     expect(SAFE_MESSAGE_LIMIT).toBeLessThan(TELEGRAM_MAX_MESSAGE);
   });
+
+  it("repeats the group and subtopic title when a subtopic crosses into a new part", () => {
+    const blocks: RenderBlock[] = [
+      { kind: "groupHeading", text: "NEPALI NEWS" },
+      { kind: "topicHeading", text: "Business" },
+      ...Array.from({ length: 4 }, (_, index) => ({
+        kind: "item" as const,
+        title: `Story ${index + 1}`,
+        url: null,
+        lines: ["word ".repeat(60)],
+      })),
+    ];
+
+    const parts = splitBlocks(blocks, { limit: 400 });
+
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts[0]).toContain("<b>NEPALI NEWS</b>");
+    for (const part of parts.slice(1)) {
+      expect(part).toContain("<b>NEPALI NEWS</b>\n<b>Business</b>");
+      expect(part.length).toBeLessThanOrEqual(TELEGRAM_MAX_MESSAGE);
+    }
+  });
 });
