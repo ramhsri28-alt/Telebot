@@ -1,4 +1,10 @@
 import { MODULE_IDS, isModuleId, type ModuleId } from "@/shared/types/modules";
+import {
+  NEWS_GROUPS,
+  NEWS_TOPICS,
+  type NewsGroup,
+  type NewsTopic,
+} from "@/shared/types/news-topics";
 import { z } from "zod";
 import { dbFail, dbOk, type DbResult } from "./query-client";
 
@@ -368,6 +374,9 @@ export const NEWS_CATEGORIES = [
 ] as const;
 export type NewsCategory = (typeof NEWS_CATEGORIES)[number];
 export const newsCategorySchema = z.enum(NEWS_CATEGORIES);
+export const newsGroupSchema = z.enum(NEWS_GROUPS);
+export const newsTopicSchema = z.enum(NEWS_TOPICS);
+export type { NewsGroup, NewsTopic };
 
 /**
  * `news_details` (1:1 with `items`). Headlines are stored verbatim in the language
@@ -394,6 +403,8 @@ export const newsDetailRowSchema = z.object({
   ai_provider: z.string().nullable().default(null),
   ai_model: z.string().nullable().default(null),
   ai_prompt_version: z.string().nullable().default(null),
+  topic: newsTopicSchema.nullable().default(null),
+  topic_group: newsGroupSchema.nullable().default(null),
   created_at: iso,
   updated_at: iso,
 });
@@ -406,6 +417,9 @@ export const newsClusterRowSchema = z.object({
   first_seen_at: iso,
   item_count: z.number().default(0),
   lead_item_id: z.string().uuid().nullable().default(null),
+  topic: newsTopicSchema.nullable().default(null),
+  topic_group: newsGroupSchema.nullable().default(null),
+  last_seen_at: nullableIso,
   created_at: iso,
   updated_at: iso,
 });

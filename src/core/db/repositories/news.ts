@@ -5,6 +5,8 @@ import {
   NEWS_CATEGORIES,
   newsBriefRowSchema,
   newsCategorySchema,
+  newsGroupSchema,
+  newsTopicSchema,
   newsClusterRowSchema,
   itemRowSchema,
   newsDetailRowSchema,
@@ -32,8 +34,9 @@ import {
  */
 
 const DETAIL_COLUMNS =
-  "item_id,category,headline_en,headline_ne,summary_en,summary_ne,publisher,source_url,published_at,headline_en_ai,headline_ne_ai,summary_en_ai,summary_ne_ai,category_ai,ai_enriched,ai_provider,ai_model,ai_prompt_version,created_at,updated_at";
-const CLUSTER_COLUMNS = "id,story_key,first_seen_at,item_count,lead_item_id,created_at,updated_at";
+  "item_id,category,headline_en,headline_ne,summary_en,summary_ne,publisher,source_url,published_at,headline_en_ai,headline_ne_ai,summary_en_ai,summary_ne_ai,category_ai,ai_enriched,ai_provider,ai_model,ai_prompt_version,topic,topic_group,created_at,updated_at";
+const CLUSTER_COLUMNS =
+  "id,story_key,first_seen_at,item_count,lead_item_id,topic,topic_group,last_seen_at,created_at,updated_at";
 const BRIEF_COLUMNS = "id,digest_date,module,payload,item_ids,created_at,updated_at";
 
 const MAX_HEADLINE = 500;
@@ -78,6 +81,8 @@ export const newsDetailWriteSchema = z
     aiProvider: z.string().trim().min(1).max(120).nullable().optional(),
     aiModel: z.string().trim().min(1).max(200).nullable().optional(),
     aiPromptVersion: z.string().trim().min(1).max(120).nullable().optional(),
+    topic: newsTopicSchema.default("other"),
+    topicGroup: newsGroupSchema.default("international"),
   })
   .superRefine((value, ctx) => {
     if (!value.headlineEn && !value.headlineNe) {
@@ -120,6 +125,9 @@ export const newsClusterWriteSchema = z.object({
   itemCount: z.number().int().min(0).default(0),
   leadItemId: z.string().uuid().nullable().optional(),
   firstSeenAt: z.string().min(1).optional(),
+  topic: newsTopicSchema.default("other"),
+  topicGroup: newsGroupSchema.default("international"),
+  lastSeenAt: z.string().min(1).optional(),
 });
 
 export type NewsClusterWrite = z.input<typeof newsClusterWriteSchema>;
@@ -162,6 +170,8 @@ function toDetailRow(detail: z.output<typeof newsDetailWriteSchema>): Record<str
     ai_provider: detail.aiProvider ?? null,
     ai_model: detail.aiModel ?? null,
     ai_prompt_version: detail.aiPromptVersion ?? null,
+    topic: detail.topic,
+    topic_group: detail.topicGroup,
   };
 }
 
@@ -170,8 +180,11 @@ function toClusterRow(cluster: z.output<typeof newsClusterWriteSchema>): Record<
     story_key: cluster.storyKey,
     item_count: cluster.itemCount,
     lead_item_id: cluster.leadItemId ?? null,
+    topic: cluster.topic,
+    topic_group: cluster.topicGroup,
   };
   if (cluster.firstSeenAt) row.first_seen_at = cluster.firstSeenAt;
+  if (cluster.lastSeenAt) row.last_seen_at = cluster.lastSeenAt;
   return row;
 }
 

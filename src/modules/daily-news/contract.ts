@@ -3,9 +3,12 @@ import { z } from "zod";
 import {
   NEWS_CATEGORIES,
   newsCategorySchema,
+  newsGroupSchema,
+  newsTopicSchema,
   type Language,
   type NewsCategory,
 } from "@/core/db";
+import { NEWS_GROUPS, NEWS_TOPICS } from "@/shared/types/news-topics";
 import type { ModuleId } from "@/shared/types/modules";
 
 /**
@@ -23,7 +26,8 @@ import type { ModuleId } from "@/shared/types/modules";
 export const NEWS_MODULE = "news" as const satisfies ModuleId;
 export const NEWS_LABEL = "Daily news";
 
-export { NEWS_CATEGORIES, newsCategorySchema };
+export { NEWS_CATEGORIES, NEWS_GROUPS, NEWS_TOPICS };
+export { newsCategorySchema, newsGroupSchema, newsTopicSchema };
 
 /** Section order the digest will use once the module renders entries. */
 export const NEWS_CATEGORY_ORDER: readonly NewsCategory[] = [

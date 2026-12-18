@@ -28,6 +28,7 @@
     "20261218091000_item_identity_history.sql",
     "20261218092000_source_management.sql",
     "20261218093000_item_feedback.sql",
-    "20261218094000_disable_remotive_career.sql"
+    "20261218094000_disable_remotive_career.sql",
+    "20261218100000_news_topics.sql"
   ]
 }

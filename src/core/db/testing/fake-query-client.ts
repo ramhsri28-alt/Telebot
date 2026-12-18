@@ -210,9 +210,18 @@ export function createFakeQueryClient(
           ai_provider: null,
           ai_model: null,
           ai_prompt_version: null,
+          topic: null,
+          topic_group: null,
         };
       case "news_clusters":
-        return { first_seen_at: createdAt, item_count: 0, lead_item_id: null };
+        return {
+          first_seen_at: createdAt,
+          item_count: 0,
+          lead_item_id: null,
+          topic: null,
+          topic_group: null,
+          last_seen_at: null,
+        };
       case "news_briefs":
         return { payload: {}, item_ids: [] };
       case "sources":

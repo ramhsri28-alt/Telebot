@@ -4,7 +4,9 @@ import {
   itemModulesRepo,
   itemsRepo,
   newsCategorySchema,
+  newsGroupSchema,
   newsRepo,
+  newsTopicSchema,
   type DbResult,
   type QueryClient,
 } from "@/core/db";
@@ -79,6 +81,8 @@ export const newsPersistRecordSchema = z
     storyKey: z.string().trim().min(1).max(200),
     urlHash: z.string().regex(HASH),
     category: newsCategorySchema,
+    topic: newsTopicSchema,
+    topicGroup: newsGroupSchema,
     language: newsLanguageSchema,
     headlineEn: headlineSchema,
     headlineNe: headlineSchema,
@@ -127,6 +131,8 @@ export const newsPersistClusterSchema = z.object({
   headline: z.string().trim().min(1).max(500),
   headlineLanguage: newsLanguageSchema,
   category: newsCategorySchema,
+  topic: newsTopicSchema,
+  topicGroup: newsGroupSchema,
   itemKeys: z.array(z.string().regex(HASH)).min(1).max(200),
   publishers: z.array(z.string().min(1).max(200)).max(50),
   publishedAt: isoInstantSchema.nullable(),
@@ -175,6 +181,8 @@ type ClusterSnapshot = {
   storyKey: string;
   rank: number;
   category: NewsPersistCluster["category"];
+  topic: NewsPersistCluster["topic"];
+  topicGroup: NewsPersistCluster["topicGroup"];
   headline: string;
   headlineLanguage: NewsPersistCluster["headlineLanguage"];
   headlineEn: string | null;
@@ -349,6 +357,8 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
     detailWrites.push({
       itemId,
       category: record.category,
+      topic: record.topic,
+      topicGroup: record.topicGroup,
       headlineEn: record.headlineEn,
       headlineNe: record.headlineNe,
       summaryEn: record.summaryEn,
@@ -402,6 +412,9 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
     storyKey: cluster.storyKey,
     itemCount: cluster.itemKeys.length,
     leadItemId: idByUrlHash.get(cluster.leadItemKey) ?? null,
+    topic: cluster.topic,
+    topicGroup: cluster.topicGroup,
+    lastSeenAt: input.now.toISOString(),
   }));
 
   const clusterRows = await newsRepo.upsertClusters(db, clusterWrites);
@@ -438,6 +451,8 @@ export async function persistNews(input: PersistNewsInput): Promise<Result<NewsP
       storyKey: cluster.storyKey,
       rank: cluster.rank,
       category: cluster.category,
+      topic: cluster.topic,
+      topicGroup: cluster.topicGroup,
       headline: cluster.headline,
       headlineLanguage: cluster.headlineLanguage,
       headlineEn: lead?.headlineEn ?? null,

@@ -1,8 +1,10 @@
 import type { Language, NewsCategory } from "@/core/db";
+import type { NewsGroup, NewsTopic } from "@/shared/types/news-topics";
 import { sha256Hex } from "@/shared/utils/hash";
 import { collapseWhitespace, jaccardSimilarity, tokenize } from "@/shared/utils/text";
 
 import { NEWS_CATEGORY_ORDER, rawNewsItemSchema, type RawNewsItem } from "./contract";
+import { newsGroupForMembers, voteNewsTopic } from "./topic";
 
 /**
  * Deterministic news enrichment: classify, de-duplicate, cluster, score and pick
@@ -517,6 +519,10 @@ export type EnrichedNewsRecord = {
   storyKey: string;
   isClusterLead: boolean;
   category: NewsCategory;
+  /** Digest subtopic inside `topicGroup`. */
+  topic: NewsTopic;
+  /** Digest group: Nepali news or international news. */
+  topicGroup: NewsGroup;
   language: Language;
   /** Verbatim headline in the language the outlet published; the other is null. */
   headlineEn: string | null;
@@ -548,6 +554,8 @@ export type NewsClusterDraft = {
   headline: string;
   headlineLanguage: Language;
   category: NewsCategory;
+  topic: NewsTopic;
+  topicGroup: NewsGroup;
   itemKeys: string[];
   publishers: string[];
   publishedAt: string | null;
@@ -773,6 +781,20 @@ export function enrichNews(input: EnrichNewsInput): EnrichNewsOutcome {
     if (!lead) continue;
 
     const category = voteCategory(sortedMembers, classifyNewsCategory(lead));
+    const topicGroup = newsGroupForMembers(sortedMembers);
+    const topic = voteNewsTopic(
+      sortedMembers.map((member) => ({
+        language: member.language,
+        categoryHint: member.categoryHint,
+        sourceKey: member.sourceKey,
+        title: member.title,
+        summary: member.summary,
+      })),
+      topicGroup,
+      lead.title,
+      lead.summary,
+      lead.categoryHint,
+    );
     const publishers = uniqueSorted(sortedMembers.map((member) => member.publisher));
     const publishedAt = earliest(sortedMembers);
     const storyKey = sha256Hex(
@@ -800,6 +822,8 @@ export function enrichNews(input: EnrichNewsInput): EnrichNewsOutcome {
         storyKey,
         isClusterLead: index === 0,
         category,
+        topic,
+        topicGroup,
         language: member.language,
         // `other`-language text goes in the English slot below; its honest label
         // stays in `language`, and no translation is claimed.
@@ -832,6 +856,8 @@ export function enrichNews(input: EnrichNewsInput): EnrichNewsOutcome {
         headline: lead.title,
         headlineLanguage: lead.language,
         category,
+        topic,
+        topicGroup,
         itemKeys: sortedMembers.map((member) => member.urlHash),
         publishers,
         publishedAt,
